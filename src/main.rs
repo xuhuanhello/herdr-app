@@ -6,7 +6,6 @@ mod bench;
 mod commands;
 mod control;
 mod core_bin;
-mod fork_core;
 mod files;
 mod hc;
 mod keys;
@@ -129,7 +128,7 @@ fn main() {
         None => {}
         Some("-h" | "--help" | "help") => return print!("{HELP}"),
         Some("--skill") => return print!("{}", include_str!("SKILL.md")),
-        Some("-V" | "--version" | "version") => return println!("herdr-app {}", update::app_version()),
+        Some("-V" | "--version" | "version") => return println!("herdr-app {}", env!("CARGO_PKG_VERSION")),
         Some(other) => {
             eprint!("herdr-app: unknown argument {other:?}\n\n{HELP}");
             std::process::exit(2);

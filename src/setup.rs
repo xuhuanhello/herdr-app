@@ -16,15 +16,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 const ICON: &[u8] = include_bytes!("../assets/icons/herdr-ui-icon-clean.png");
-#[cfg(not(windows))]
-const APP_INSTALL: &str = "curl -fsSL https://releases.herdr.dev/app/install.sh | sh";
-#[cfg(windows)]
-const APP_INSTALL: &str = "powershell -c \"irm https://releases.herdr.dev/app/install.ps1 | iex\"";
-#[cfg(not(windows))]
-const CORE_INSTALL: &str = "curl -fsSL https://releases.herdr.dev/core/install.sh | sh";
-#[cfg(windows)]
-const CORE_INSTALL: &str = "powershell -c \"irm https://releases.herdr.dev/core/install.ps1 | iex\"";
 const CORE_PLACE: &str = if cfg!(windows) { r"%LOCALAPPDATA%\Programs\herdr-core" } else { "~/.local/bin" };
+
+fn install_command(url: &str) -> String {
+    if cfg!(windows) { format!("powershell -c \"irm {url} | iex\"") }
+    else { format!("curl -fsSL {url} | sh") }
+}
 
 /// What's missing before the main window can open.
 pub enum Need {
@@ -147,13 +144,8 @@ impl Setup {
             let Ok(Ok(Some(paths))) = paths.await else { return };
             let Some(bin) = paths.into_iter().next() else { return };
             let _ = this.update_in(cx, |this, window, cx| {
-                if crate::core_bin::usable_version(&bin).is_none() {
-                    let message = if let Some(releases) = crate::fork_core::RELEASES {
-                        format!("Choose a compatible Core from {releases}.")
-                    } else {
-                        format!("{} isn't herdr-core (it should answer `--version` with `hc …`)", bin.display())
-                    };
-                    this.state = State::Failed(message);
+                if crate::core_bin::version(&bin).is_none() {
+                    this.state = State::Failed(format!("{} isn't herdr-core (it should answer `--version` with `hc …`)", bin.display()));
                     cx.notify();
                     return;
                 }
@@ -174,11 +166,8 @@ impl Setup {
             Need::Install => (
                 "Herdr needs herdr-core".into(),
                 "herdr-core runs your terminals and agents, and keeps them alive when this window closes. Herdr couldn't find it on this computer.".into(),
-                if let Some(releases) = crate::fork_core::RELEASES {
-                    format!("Install it for me downloads a verified Core from {releases}.")
-                } else {
-                    format!("Install it for me puts it in {CORE_PLACE} (with hc), like its own installer: {CORE_INSTALL}")
-                },
+                format!("Install it for me puts it in {CORE_PLACE} (with hc), like its own installer: {}",
+                    install_command(&crate::update::core_installer_url(&crate::update::core_releases()))),
             ),
             Need::Connect(error) => (
                 "Herdr can't connect to herdr-core".into(),
@@ -198,10 +187,14 @@ impl Setup {
             Need::Fix(Mismatch::Newer { generation }) => (
                 "This Herdr is older than your herdr-core".into(),
                 format!("Your herdr-core speaks a newer protocol (generation {generation}) than this Herdr understands. Update Herdr; your terminals keep running."),
-                if let Some(releases) = crate::update::FORK_RELEASES {
-                    format!("Download a newer Herdr from {releases}.")
-                } else {
-                    format!("Update Herdr: {APP_INSTALL}")
+                {
+                    let releases = crate::update::app_releases();
+                    if releases.ends_with("/releases") {
+                        format!("Download a newer Herdr from {releases}.")
+                    } else {
+                        let file = if cfg!(windows) { "install.ps1" } else { "install.sh" };
+                        format!("Update Herdr: {}", install_command(&format!("{releases}/app/{file}")))
+                    }
                 },
             ),
         }

@@ -47,7 +47,7 @@ def publish():
         raise RuntimeError(f"Draft {tag} targets a different commit.")
 
     with Path("Cargo.toml").open("rb") as cargo:
-        version = f"{tomllib.load(cargo)['package']['version']}+fork.{build}"
+        version = tomllib.load(cargo)["package"]["version"]
     dist = Path("dist")
     targets = {}
     files = {}
@@ -61,14 +61,16 @@ def publish():
     sums.write_text("".join(f"{sha}  {path.name}\n" for path, sha in files.items()), encoding="ascii")
     manifest = dist / "manifest.json"
     manifest.write_text(json.dumps({"version": version, "targets": targets}, indent=2) + "\n", encoding="utf-8")
-    for path in (sums, manifest):
+    changelog = dist / "changelog.md"
+    changelog.write_bytes(Path("CHANGELOG.md").read_bytes())
+    for path in (sums, manifest, changelog):
         files[path] = hashlib.sha256(path.read_bytes()).hexdigest()
 
     if draft is None:
         build_url = f"{repo_url}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
         print(gh(
             "release", "create", tag, "--repo", repo, "--target", commit, "--draft",
-            "--title", f"Herdr personal fork {version}",
+            "--title", f"Herdr {version}",
             "--notes", (
                 f"Windows x64 and macOS arm64 builds from [`{commit[:7]}`]({repo_url}/commit/{commit}). "
                 "Open Herdr.dmg to install the Mac app. "

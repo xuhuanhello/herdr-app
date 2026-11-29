@@ -6,9 +6,9 @@
 //! quit, or before opening the next window after a crash. The first start
 //! after a swap runs `hc update` for the core.
 //!
-//! Packages opt into updates at build time. Upstream uses
-//! `HERDR_APP_RELEASE`. The fork's CI sets an app-only GitHub Releases
-//! endpoint and a version with a CI run number.
+//! A build from source never updates: only `scripts/package` (the release
+//! builds) sets `HERDR_APP_RELEASE`. `scripts/install-macos` makes a
+//! Herdr.app too, so the install's shape alone can't tell.
 //!
 //! The core is checked on the same clock (`core/latest.json`): a newer core
 //! of the same generation is offered (also applied after an app update), unless
@@ -23,11 +23,8 @@ use std::time::Duration;
 const EVERY: Duration = Duration::from_secs(60 * 60);
 /// After a failed check or download (offline, a damaged file).
 const RETRY: Duration = Duration::from_secs(30 * 60);
-pub(crate) const FORK_RELEASES: Option<&str> = option_env!("HERDR_APP_FORK_RELEASES");
-
-pub(crate) fn app_version() -> &'static str {
-    option_env!("HERDR_APP_FORK_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
-}
+const APP_RELEASES: Option<&str> = option_env!("HERDR_APP_FORK_RELEASES");
+const CORE_RELEASES: Option<&str> = option_env!("HERDR_APP_FORK_CORE_RELEASES");
 
 /// Where this app is installed: the folder (Linux) or bundle (macOS) an
 /// update replaces. Read once: after a swap this process's own file is gone.
@@ -74,8 +71,29 @@ fn target() -> String {
     format!("{os}-{}", std::env::consts::ARCH)
 }
 
-fn releases() -> String {
-    std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into())
+fn releases(default: Option<&str>) -> String {
+    std::env::var("HERDR_RELEASES_URL")
+        .unwrap_or_else(|_| default.unwrap_or("https://releases.herdr.dev").into())
+        .trim_end_matches('/')
+        .into()
+}
+
+fn release_asset(releases: &str, upstream: &str, github: &str) -> String {
+    if releases.ends_with("/releases") { format!("{releases}/latest/download/{github}") }
+    else { format!("{releases}/{upstream}") }
+}
+
+pub(crate) fn core_releases() -> String {
+    releases(CORE_RELEASES)
+}
+
+pub(crate) fn app_releases() -> String {
+    releases(APP_RELEASES)
+}
+
+pub(crate) fn core_installer_url(releases: &str) -> String {
+    let file = if cfg!(windows) { "install.ps1" } else { "install.sh" };
+    release_asset(releases, &format!("core/{file}"), file)
 }
 
 /// The version downloaded and waiting for a restart.
@@ -113,7 +131,7 @@ pub fn core() -> CoreInfo {
 pub fn set_core(version: Option<String>, managed: Option<String>) {
     let mut c = CORE.lock().unwrap();
     if let (Some(have), Some(ready)) = (&version, &c.ready)
-        && !newer_core(ready, have)
+        && !newer(ready, have)
     {
         c.ready = None;
     }
@@ -125,20 +143,18 @@ pub fn set_core(version: Option<String>, managed: Option<String>) {
 }
 
 fn checks_app() -> Option<PathBuf> {
-    root().filter(|_| FORK_RELEASES.is_some() || checks_core())
+    root().filter(|_| APP_RELEASES.is_some() || option_env!("HERDR_APP_RELEASE").is_some() || std::env::var_os("HERDR_RELEASES_URL").is_some())
 }
 
 /// A release build checks the core; a source build only when pointed at a test release server.
 fn checks_core() -> bool {
-    crate::fork_core::RELEASES.is_some()
-        || (FORK_RELEASES.is_none()
-            && (option_env!("HERDR_APP_RELEASE").is_some() || std::env::var_os("HERDR_RELEASES_URL").is_some()))
+    CORE_RELEASES.is_some() || option_env!("HERDR_APP_RELEASE").is_some() || std::env::var_os("HERDR_RELEASES_URL").is_some()
 }
 
 /// For the settings screen: both programs, what's waiting, when we last looked.
 pub fn status() -> serde_json::Value {
     serde_json::json!({
-        "app": { "version": app_version(), "ready": ready(), "updates": checks_app().is_some() },
+        "app": { "version": env!("CARGO_PKG_VERSION"), "ready": ready(), "updates": checks_app().is_some() },
         "notes": crate::update_notes::notes(ready().as_deref()),
         "core": core(),
         "checked": *CHECKED.lock().unwrap(),
@@ -215,7 +231,7 @@ fn check_core() -> Result<(), String> {
     let Some(have) = have else { return Ok(()) };
     let latest = latest_core()?;
     let same = latest.generation == Some(crate::hc::GENERATION);
-    CORE.lock().unwrap().ready = (same && newer_core(&latest.version, &have)).then_some(latest.version);
+    CORE.lock().unwrap().ready = (same && newer(&latest.version, &have)).then_some(latest.version);
     Ok(())
 }
 
@@ -226,21 +242,8 @@ struct CoreRelease {
 }
 
 fn latest_core() -> Result<CoreRelease, String> {
-    if let Some(releases) = crate::fork_core::RELEASES {
-        let manifest = crate::fork_core::manifest(releases)?;
-        return Ok(CoreRelease { version: manifest.version, generation: Some(manifest.generation) });
-    }
-    let text = curl_text(&format!("{}/core/latest.json", releases()))?;
+    let text = curl_text(&release_asset(&core_releases(), "core/latest.json", "manifest.json"))?;
     serde_json::from_str(&text).map_err(|e| format!("core/latest.json: {e}"))
-}
-
-fn newer_core(candidate: &str, running: &str) -> bool {
-    if crate::fork_core::RELEASES.is_some() {
-        matches!((crate::fork_core::build_number(candidate), crate::fork_core::build_number(running)),
-            (Some(a), Some(b)) if a > b)
-    } else {
-        newer(candidate, running)
-    }
 }
 
 fn after_update_target<'a>(have: &str, latest: Option<&'a CoreRelease>, generation: u64, core_min: &'a str) -> Option<&'a str> {
@@ -283,27 +286,20 @@ pub fn update_core() {
 
 /// Downloads the latest release if it's newer. Ok(Some): a version is ready.
 fn check(root: &Path) -> Result<Option<String>, String> {
-    if let Some(releases) = FORK_RELEASES {
-        return check_manifest(root, &format!("{releases}/latest/download/manifest.json"), None);
-    }
-    check_from(root, &releases())
+    check_from(root, &app_releases())
 }
 
 fn check_from(root: &Path, releases: &str) -> Result<Option<String>, String> {
-    check_manifest(root, &format!("{releases}/app/latest.json"), Some(releases))
-}
-
-fn check_manifest(root: &Path, url: &str, upstream_notes: Option<&str>) -> Result<Option<String>, String> {
-    let text = curl_text(url)?;
-    let manifest: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{url}: {e}"))?;
-    let version = manifest["version"].as_str().ok_or_else(|| format!("{url}: no version"))?;
-    if !newer_app(version, app_version()) {
+    let path = "app/latest.json";
+    let text = curl_text(&release_asset(releases, path, "manifest.json"))?;
+    let manifest: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+    let version = manifest["version"].as_str().ok_or(format!("{path}: no version"))?;
+    if !newer(version, env!("CARGO_PKG_VERSION")) {
         return Ok(None);
     }
     // Notes are optional: a missing feed must never hold up the update.
-    if let Some(releases) = upstream_notes
-        && !crate::update_notes::has(version)
-        && let Ok(text) = curl_text(&format!("{releases}/app/{version}/changelog.md"))
+    if !crate::update_notes::has(version)
+        && let Ok(text) = curl_text(&release_asset(releases, &format!("app/{version}/changelog.md"), "changelog.md"))
     {
         crate::update_notes::cache(&text);
     }
@@ -315,12 +311,6 @@ fn check_manifest(root: &Path, url: &str, upstream_notes: Option<&str>) -> Resul
     let (Some(url), Some(sha)) = (entry["url"].as_str(), entry["sha256"].as_str()) else {
         return Ok(None);
     };
-    if let Some(releases) = FORK_RELEASES
-        && let Some((_, build)) = version.split_once("+fork.")
-        && url != format!("{releases}/download/fork-{build}/herdr-app-{}.tar.gz", target())
-    {
-        return Err("unexpected App download URL in the fork manifest".into());
-    }
     tracing::info!("downloading Herdr {version}");
     let work = beside(root, ".download");
     let _ = std::fs::remove_dir_all(&work);
@@ -342,7 +332,7 @@ fn check_manifest(root: &Path, url: &str, upstream_notes: Option<&str>) -> Resul
 /// Downloads, checks and unpacks a release into `work`; returns the app inside.
 fn unpack(url: &str, sha: &str, work: &Path) -> Result<PathBuf, String> {
     let tarball = work.join("app.tar.gz");
-    run(release_curl().args(["--max-time", "600", "-o"]).arg(&tarball).arg(url))?;
+    run(crate::spawn::command(system("curl")).args(["-fsSL", "--max-time", "600", "-o"]).arg(&tarball).arg(url))?;
     let bytes = std::fs::read(&tarball).map_err(|e| e.to_string())?;
     if sha256(&bytes) != sha.to_ascii_lowercase() {
         return Err("the download is damaged (checksum mismatch)".into());
@@ -397,24 +387,15 @@ pub(crate) fn sha256(bytes: &[u8]) -> String {
     sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-pub(crate) fn release_curl() -> Command {
-    let mut curl = crate::spawn::command(system("curl"));
-    if FORK_RELEASES.is_some() || crate::fork_core::RELEASES.is_some() {
-        curl.args(["-q", "--proto", "=https", "--proto-redir", "=https"]);
-    }
-    curl.arg("-fsSL");
-    curl
-}
-
-pub(crate) fn curl_text(url: &str) -> Result<String, String> {
-    let out = release_curl().args(["--max-time", "30", url]).stdin(Stdio::null()).output().map_err(|e| format!("curl: {e}"))?;
+fn curl_text(url: &str) -> Result<String, String> {
+    let out = crate::spawn::command(system("curl")).args(["-fsSL", "--max-time", "30", url]).stdin(Stdio::null()).output().map_err(|e| format!("curl: {e}"))?;
     if !out.status.success() {
         return Err(format!("{url}: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
     String::from_utf8(out.stdout).map_err(|e| e.to_string())
 }
 
-pub(crate) fn run(cmd: &mut Command) -> Result<(), String> {
+fn run(cmd: &mut Command) -> Result<(), String> {
     let out = cmd.stdin(Stdio::null()).output().map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
     if out.status.success() {
         Ok(())
@@ -458,17 +439,6 @@ pub(crate) fn newer(a: &str, b: &str) -> bool {
     }
 }
 
-/// Fork packages update by CI run number, even with an unchanged Cargo version.
-pub(crate) fn newer_app(candidate: &str, running: &str) -> bool {
-    match (candidate.split_once("+fork."), running.split_once("+fork.")) {
-        (None, None) => newer(candidate, running),
-        (Some((_, candidate)), Some((_, running))) => {
-            matches!((candidate.parse::<u64>(), running.parse::<u64>()), (Ok(a), Ok(b)) if a > b)
-        }
-        _ => false,
-    }
-}
-
 /// A receipt is published only after the archive and its executable were verified.
 /// Legacy stages without one are left for the normal checker to download again.
 fn staged_version(root: &Path) -> Option<String> {
@@ -490,7 +460,7 @@ fn startup_target<'a>(running: &str, staged: Option<&'a str>, relaunched: Option
     if relaunched.is_some() {
         return None;
     }
-    staged.filter(|version| newer_app(version, running))
+    staged.filter(|version| newer(version, running))
 }
 
 /// Windows can't rename a folder that is a process's working directory, and a
@@ -517,14 +487,14 @@ pub fn apply_on_startup() -> bool {
         // SAFETY: startup runs before any app threads. Do not leak the guard
         // into the core's environment and every terminal it later starts.
         unsafe { std::env::remove_var("HERDR_APP_UPDATE_EXPECTED") };
-        if expected != app_version() {
-            tracing::warn!("update: relaunched as {}, expected {expected}; not retrying", app_version());
+        if expected != env!("CARGO_PKG_VERSION") {
+            tracing::warn!("update: relaunched as {}, expected {expected}; not retrying", env!("CARGO_PKG_VERSION"));
         }
         return false;
     }
     let Some(root) = checks_app() else { return false };
     let staged = staged_version(&root);
-    let Some(version) = startup_target(app_version(), staged.as_deref(), expected.as_deref()) else { return false };
+    let Some(version) = startup_target(env!("CARGO_PKG_VERSION"), staged.as_deref(), expected.as_deref()) else { return false };
     if swap(&root).is_err() {
         return false;
     }
@@ -538,7 +508,7 @@ pub fn apply_on_startup() -> bool {
 pub fn apply() -> std::io::Result<bool> {
     let Some(root) = root() else { return Ok(false) };
     let staged = staged_version(&root);
-    if ready().as_deref() != staged.as_deref() || !staged.as_deref().is_some_and(|version| newer_app(version, app_version())) {
+    if ready().as_deref() != staged.as_deref() || !staged.as_deref().is_some_and(|version| newer(version, env!("CARGO_PKG_VERSION"))) {
         return Ok(false);
     }
     swap(&root).map(|()| true)
@@ -631,9 +601,9 @@ fn relaunch_expected(expected: Option<&str>) -> bool {
     }
 }
 
-/// Left by the swap so the next start can finish the update.
+/// Left by `apply`: the next start brings the core up to date too.
 fn marker() -> PathBuf {
-    crate::mods::app_dir().join(if FORK_RELEASES.is_some() { ".fork-updated" } else { ".updated" })
+    crate::mods::app_dir().join(".updated")
 }
 
 /// The first start after an app update brings the core to the latest release
@@ -643,12 +613,6 @@ fn marker() -> PathBuf {
 /// path. A core a package manager owns is left alone.
 pub fn after_update(connected: std::sync::Arc<crate::hc::Core>) {
     if std::fs::remove_file(marker()).is_err() {
-        return;
-    }
-    if FORK_RELEASES.is_some() {
-        if let Some(root) = root() {
-            let _ = std::fs::remove_dir_all(beside(&root, ".old"));
-        }
         return;
     }
     std::thread::spawn(move || {
@@ -696,6 +660,17 @@ fn after_update_managed(status: Result<serde_json::Value, String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_assets_use_the_configured_source() {
+        let app = "https://github.com/herdr-fork/herdr-app/releases";
+        let core = "https://github.com/herdr-fork/herdr-core/releases";
+        assert_eq!(release_asset(app, "app/latest.json", "manifest.json"), format!("{app}/latest/download/manifest.json"));
+        assert_eq!(release_asset(core, "core/latest.json", "manifest.json"), format!("{core}/latest/download/manifest.json"));
+        let installer = if cfg!(windows) { "install.ps1" } else { "install.sh" };
+        assert_eq!(core_installer_url(core), format!("{core}/latest/download/{installer}"));
+        assert_eq!(release_asset("https://releases.herdr.dev", "app/latest.json", "manifest.json"), "https://releases.herdr.dev/app/latest.json");
+    }
 
     #[cfg(unix)]
     #[test]
@@ -781,16 +756,6 @@ mod tests {
         for expected in ["0.1.7", "0.1.8", "0.1.9"] {
             assert_eq!(startup_target("0.1.7", Some("0.1.8"), Some(expected)), None);
         }
-    }
-
-    #[test]
-    fn fork_updates_follow_ci_run_numbers_within_the_fork() {
-        assert_eq!(startup_target("0.1.18+fork.9", Some("0.1.18+fork.10"), None), Some("0.1.18+fork.10"));
-        assert_eq!(startup_target("0.1.18+fork.10", Some("0.1.19+fork.9"), None), None);
-        assert_eq!(startup_target("0.1.18+fork.10", Some("0.1.19+fork.10"), None), None);
-        assert_eq!(startup_target("0.1.18+fork.10", Some("0.1.19+fork.invalid"), None), None);
-        assert_eq!(startup_target("0.1.18+fork.10", Some("0.1.19"), None), None);
-        assert_eq!(startup_target("0.1.18", Some("0.1.19+fork.11"), None), None);
     }
 
     #[cfg(unix)]
@@ -895,7 +860,7 @@ mod tests {
     #[ignore = "downloads the current release; runs real codesign on isolated bundles"]
     fn macos_unpack_preserves_release_signature_and_prepares_dev_builds() {
         let version = env!("CARGO_PKG_VERSION");
-        let manifest: serde_json::Value = serde_json::from_str(&curl_text(&format!("{}/app/{version}/manifest.json", releases())).unwrap()).unwrap();
+        let manifest: serde_json::Value = serde_json::from_str(&curl_text(&format!("{}/app/{version}/manifest.json", app_releases())).unwrap()).unwrap();
         let work = std::env::temp_dir().join(format!("herdr-signature-test-{}", std::process::id()));
         let signed = work.join("signed");
         let reference = work.join("reference");
