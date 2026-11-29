@@ -8,7 +8,7 @@ This is a personal fork of [herdrdev/herdr-app](https://github.com/herdrdev/herd
 The fork CI builds the desktop app for Windows x64 and macOS arm64 (Apple Silicon).
 Get the packages and checksum files from [this fork's Releases](https://github.com/xuhuanhello/herdr-app/releases).
 After changes reach this fork's `master`, CI publishes a new release when both packages pass.
-The `+fork.N` suffix is the CI run number and advances even when the upstream version stays the same.
+Updates use the versions in Cargo.toml. A release with a higher version is offered as an update.
 
 On Windows, extract the archive to get the `herdr-app` folder.
 On an Apple Silicon Mac, open `Herdr.dmg` and drag `Herdr.app` to Applications.
@@ -16,9 +16,8 @@ The Mac app has an ad hoc signature. If Gatekeeper blocks the first launch, veri
 The macOS `.tar.gz` is used by the built-in updater.
 
 The desktop app uses [this fork's Herdr Core](https://github.com/xuhuanhello/herdr-core/releases) (`hc`).
-Choose **Install it for me** in the setup window to download and verify the compatible Core package. The fork installs its Core in a separate directory and checks the running Core's version before connecting.
-If another Core is running, retry after that Core exits. The installer keeps the existing terminal data in place.
-Install the first GitHub release manually if you are using an earlier fork build without automatic updates.
+Choose **Install it for me** in the setup window to download and install Core through its standard installer. On macOS the phone's SSH connection can find Core at `~/.local/bin/herdr-core`.
+To migrate a release with a `+fork` version suffix, install both updated packages once through their normal installers.
 
 ## Install
 

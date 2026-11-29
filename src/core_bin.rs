@@ -113,19 +113,12 @@ pub fn version(bin: &Path) -> Option<String> {
     (out.status.success() && text.starts_with("hc ")).then_some(text)
 }
 
-pub fn usable_version(bin: &Path) -> Option<String> {
-    version(bin).filter(|version| crate::fork_core::accepts(version))
-}
-
 /// The first herdr-core found, or None.
 pub fn find(configured: Option<&str>) -> Option<PathBuf> {
     let home = crate::mods::home();
-    let pick = |candidates: Vec<PathBuf>| candidates.into_iter().filter(|c| c.is_file()).find(|c| usable_version(c).is_some());
+    let pick = |candidates: Vec<PathBuf>| candidates.into_iter().filter(|c| c.is_file()).find(|c| version(c).is_some());
     if let Some(found) = pick(configured.map(|c| vec![expand(c, &home)]).unwrap_or_default()) {
         return Some(found);
-    }
-    if crate::fork_core::RELEASES.is_some() {
-        return pick(vec![crate::fork_core::executable(&crate::fork_core::directory(&home))]);
     }
     // Tests: HERDR_CORE_DIRS replaces every place Herdr would look.
     if let Some(dirs) = std::env::var_os("HERDR_CORE_DIRS") {
@@ -218,19 +211,19 @@ fn login_path_answer(out: &str) -> Option<std::ffi::OsString> {
 /// Installs the core's latest release with its own installer (into
 /// ~/.local/bin, or HC_INSTALL_DIR), then finds it. Err: what went wrong.
 pub fn install() -> Result<PathBuf, String> {
-    if let Some(releases) = crate::fork_core::RELEASES {
-        return crate::fork_core::install(releases, &crate::fork_core::directory(&crate::mods::home()));
-    }
-    let releases = std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into());
+    let releases = crate::update::core_releases();
+    let installer = crate::update::core_installer_url(&releases);
     let mut cmd = if cfg!(windows) {
         let mut c = crate::spawn::command("powershell");
-        c.args(["-NoProfile", "-Command", &format!("irm {releases}/core/install.ps1 | iex")]);
+        c.args(["-NoProfile", "-Command", "irm $env:HERDR_CORE_INSTALLER_URL | iex"]);
+        c.env("HERDR_CORE_INSTALLER_URL", &installer);
         c
     } else {
         let mut c = crate::spawn::command("sh");
-        c.args(["-c", &format!("curl -fsSL {releases}/core/install.sh | sh")]);
+        c.args(["-c", "curl -fsSL \"$1\" | sh", "sh", &installer]);
         c
     };
+    cmd.env("HERDR_RELEASES_URL", &releases);
     let out = cmd.stdin(Stdio::null()).output().map_err(|e| format!("cannot run the installer: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
@@ -257,11 +250,7 @@ pub fn update() -> Result<String, String> {
 
 /// `hc update --version X`: at least X (a newer core stays). Cores before 0.1.5 lack it.
 pub fn update_to(at_least: Option<&str>) -> Result<String, String> {
-    let bin = path();
-    if crate::fork_core::RELEASES.is_some() && usable_version(&bin).is_none() {
-        return Err("Select or install the Core from your fork before updating.".into());
-    }
-    let mut cmd = crate::spawn::command(bin);
+    let mut cmd = crate::spawn::command(path());
     cmd.args(["update", "--json"]);
     if let Some(v) = at_least {
         cmd.args(["--version", v]);
@@ -271,9 +260,7 @@ pub fn update_to(at_least: Option<&str>) -> Result<String, String> {
     if out.status.success() {
         let now = reply.get("now").and_then(|v| v.as_str()).unwrap_or("the latest").to_owned();
         #[cfg(target_os = "macos")]
-        if crate::fork_core::RELEASES.is_none() {
-            ensure_core_bundle(&now)?;
-        }
+        ensure_core_bundle(&now)?;
         return Ok(now);
     }
     let err: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap_or_default();
@@ -283,7 +270,7 @@ pub fn update_to(at_least: Option<&str>) -> Result<String, String> {
 }
 
 #[cfg(any(target_os = "macos", all(test, unix)))]
-const BUNDLE_INSTALL_SCRIPT: &str = "installer=$(curl -fsSL \"$1/core/install.sh\") && case \"$installer\" in *HC_BUNDLE_ONLY*) printf '%s\\n' \"$installer\" | sh ;; *) exit 0 ;; esac";
+const BUNDLE_INSTALL_SCRIPT: &str = "installer=$(curl -fsSL \"$1\") && case \"$installer\" in *HC_BUNDLE_ONLY*) printf '%s\\n' \"$installer\" | sh ;; *) exit 0 ;; esac";
 
 #[cfg(any(target_os = "macos", all(test, unix)))]
 fn bundle_completion_path(bin: &Path, home: &Path) -> bool {
@@ -316,14 +303,15 @@ fn ensure_core_bundle(version: &str) -> Result<(), String> {
     if !official {
         return Ok(());
     }
-    let releases = std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into());
+    let releases = crate::update::core_releases();
     let mut cmd = crate::spawn::command("sh");
     cmd.args([
         "-c",
         BUNDLE_INSTALL_SCRIPT,
         "sh",
-        &releases,
+        &crate::update::core_installer_url(&releases),
     ]);
+    cmd.env("HERDR_RELEASES_URL", &releases);
     cmd.env("HC_BUNDLE_ONLY", "1");
     if let Some(v) = version.strip_prefix("hc ") {
         cmd.env("HC_VERSION", v);

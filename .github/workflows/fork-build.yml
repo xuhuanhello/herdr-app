@@ -56,7 +56,6 @@ jobs:
         run: scripts/ci-sources restore
       - name: Build and package
         env:
-          HERDR_APP_FORK_BUILD: ${{ github.run_number }}
           HERDR_APP_FORK_RELEASES: ${{ github.server_url }}/${{ github.repository }}/releases
           HERDR_APP_FORK_CORE_RELEASES: https://github.com/xuhuanhello/herdr-core/releases
         run: scripts/package --local
