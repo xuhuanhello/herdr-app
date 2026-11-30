@@ -1,6 +1,8 @@
 """Distribution architecture guards, without downloads or release builds.
 
 Run: uv run --no-project python -m unittest discover -s scripts -p test_distribution.py
+
+Personal fork changes: check fork release packaging and installer behavior.
 """
 
 import hashlib

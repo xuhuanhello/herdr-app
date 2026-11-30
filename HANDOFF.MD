@@ -13,3 +13,9 @@
 - App and Core checks use their configured GitHub Release manifests and the upstream version comparison. Build numbers remain in App release tags. A newer Cargo version is what triggers an update.
 - The App uses Core's standard installer. Check the installed CLI and the running Core when migrating the legacy packages. The standard SSH entry on macOS is `~/.local/bin/herdr-core`.
 - Install both replacement packages once to migrate versions that carried the legacy build suffix. The standard Core restart keeps running terminals.
+
+## Mac release signing
+
+- Set the same Actions secrets in each fork's `release` environment, restricted to the default branch. Use `APPLE_CERTIFICATE_P12` for the base64-encoded Developer ID Application export including the private key, and `APPLE_CERTIFICATE_PASSWORD` for its password. Use `APPLE_API_KEY` for the App Store Connect team key's .p8 contents, plus `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`.
+- The Mac release signs and notarizes the DMG, then staples the matching app ticket before repacking the update archive. Keep the signing team and bundle identity `dev.herdr.app` across releases so macOS can recognize updates.
+- Use the same `APPLE_TEAM_ID` in both release environments. The DMG and updater archive contain `Herdr.app` with its existing executable and bundle identifier. The first signed DMG replaces the app at its existing path.

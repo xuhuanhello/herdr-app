@@ -1,3 +1,4 @@
+# Personal fork changes: delegate fork builds to fork-build.yml.
 # Build and test every supported platform; release.yml handles packaging.
 #
 # Rust caches use one pinned toolchain and only master pushes save, so PR

@@ -1,3 +1,4 @@
+//! Personal fork changes: show the configured Core release source during setup.
 //! The frame's core screens, shown instead of the main window until a core
 //! that can serve this app runs:
 //! - none found (core_bin.rs): install it for me (the core's own installer),

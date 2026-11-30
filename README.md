@@ -1,60 +1,25 @@
 # Herdr
 
-Herdr is a desktop app for terminals and coding agents. Keep work in spaces, see which agents need you, and leave terminals running when you close the window.
+Herdr is a desktop workspace for terminals and coding agents. This repository is an unofficial personal fork of [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app), maintained by `xuhuanhello`. The fork adds its own release packages and uses the existing terminal protocol and data layout. Its matching [herdr-core fork](https://github.com/xuhuanhello/herdr-core) provides Core builds.
 
-## Personal fork
+## Install from this fork
 
-This is a personal fork of [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app).
-The fork CI builds the desktop app for Windows x64 and macOS arm64 (Apple Silicon).
-Get the packages and checksum files from [this fork's Releases](https://github.com/xuhuanhello/herdr-app/releases).
-After changes reach this fork's `master`, CI publishes a new release when both packages pass.
-Updates use the versions in Cargo.toml. A release with a higher version is offered as an update.
+Open [this fork's GitHub Releases](https://github.com/xuhuanhello/herdr-app/releases) for Apple Silicon and Windows x64 downloads. Each release includes `SHA256SUMS` so you can check the downloaded file.
 
-On Windows, extract the archive to get the `herdr-app` folder.
-On an Apple Silicon Mac, open `Herdr.dmg` and drag `Herdr.app` to Applications.
-The Mac app has an ad hoc signature. If Gatekeeper blocks the first launch, verify the download and follow [Apple's Open Anyway instructions](https://support.apple.com/en-us/102445).
-The macOS `.tar.gz` is used by the built-in updater.
+- **Apple Silicon.** Open `Herdr.dmg` and drag `Herdr.app` to Applications. The macOS tarball is the app updater's package.
+- **Windows x64.** Extract the Windows archive and open `herdr-app/herdr-app.exe`. Keep the folder together so the updater can identify it.
 
-The desktop app uses [this fork's Herdr Core](https://github.com/xuhuanhello/herdr-core/releases) (`hc`).
-Choose **Install it for me** in the setup window to download and install Core through its standard installer. On macOS the phone's SSH connection can find Core at `~/.local/bin/herdr-core`.
-To migrate a release with a `+fork` version suffix, install both updated packages once through their normal installers.
+When setup asks for Core, select **Install it for me** or use the [Core fork installation instructions](https://github.com/xuhuanhello/herdr-core#install-from-this-fork). On macOS the standard SSH entry is `~/.local/bin/herdr-core`.
 
-## Install
+For other platforms, see [Build from source](#build-from-source) or the [upstream installation guide](https://github.com/herdrdev/herdr-app#install) for Herdr's own builds.
 
-The installation options below download the upstream release.
+## Upgrade an existing installation
 
-### Linux and macOS
+1. Quit the desktop app. The Core process continues running its terminals.
+2. On the first switch to a Developer ID release, update Core with the fork installer so the new release can verify its own signing identity.
+3. On macOS, open the fork's `Herdr.dmg` and replace `Herdr.app` in the same Applications folder. Open the app and confirm your existing spaces and sessions appear. The app reads `~/.config/herdr-app` by default, or the existing `HERDR_APP_HOME` if you set one.
 
-```sh
-curl -fsSL https://releases.herdr.dev/app/install.sh | sh
-```
-
-Linux needs a desktop session and a working Vulkan driver. macOS builds are available for Apple Silicon; Intel Mac users can [build from source](#build-from-source). Linux builds are x86-64 and ARM64.
-
-The installer adds Herdr to your apps and puts the command in `~/.local/bin`.
-Add that folder to your PATH if the installer asks.
-On macOS the app lives in `~/Applications/Herdr.app`.
-For drag-and-drop installation on Apple Silicon, download [Herdr.dmg](https://releases.herdr.dev/app/Herdr.dmg) and drag Herdr to Applications.
-
-On macOS (Apple Silicon), you can also install with [Homebrew](https://brew.sh/):
-
-```sh
-brew install --cask herdr-app
-```
-
-### Windows
-
-Run in PowerShell on x64 Windows with curl and tar installed (Windows 10 1803 or newer):
-
-```powershell
-irm https://releases.herdr.dev/app/install.ps1 | iex
-```
-
-Herdr appears in the Start menu. The installer adds `%LOCALAPPDATA%\Programs\herdr-app` to your user PATH. Open a new terminal to pick it up.
-
-The shell and PowerShell installers download and run code. Read the [shell installer](distribution/install.sh) or [PowerShell installer](distribution/install.ps1) first if you prefer.
-They also install [herdr-core](https://github.com/herdrdev/herdr-core) if it is missing.
-The app can help install or update a core it cannot use.
+The first switch from a temporary signature to Developer ID can require granting macOS permissions again. Later Core updates use `hc update` as usual.
 
 ## Find your work
 
@@ -96,7 +61,7 @@ Settings > Look also adjusts terminal line height, cell width and scroll speed. 
 The built-in layouts include Herdr, Terminals and Herdr 98.
 A **layout** arranges the window. **Mods** are small JavaScript programs that draw its panels, menus and dialogs.
 
-Duplicate a shipped layout or mod before changing its structure or code. Your copies stay yours; Herdr updates the shipped ones on start.
+Duplicate a shipped layout or mod before changing its structure or code. Herdr updates the shipped copies on start and keeps your personal copies.
 Save a personal layout, mod or key file and the window reloads it.
 A broken edit keeps the last good version and reports the error.
 
@@ -110,15 +75,10 @@ Linux and Windows keep Ctrl+A for the shell; bind `terminal.select_all` in `keys
 
 ## Updates and privacy
 
-The fork checks this repository's GitHub Releases for App updates and the Core fork's GitHub Releases for Core updates.
-It verifies packages before updating. Settings offers Core updates separately from the App restart. Usage reporting is off by default.
+Packaged builds from this fork check [App Releases](https://github.com/xuhuanhello/herdr-app/releases) and [Core Releases](https://github.com/xuhuanhello/herdr-core/releases) separately. The updater checks the archive hash, then applies the app update on restart. Core runs independently, so restarting the window leaves your terminals running.
+Settings → Updates shows available versions. The updater offers releases with a higher Cargo version. To migrate from an older package whose version carried a fork suffix, download and install the replacement packages once.
 
-Upstream releases check for updates in the background and download a new app beside the running one. It takes over when you quit and reopen, or choose the update action. Your terminals keep running in the core.
-Settings → Updates shows what is available. What's New opens after an update; you can open it again from the command palette.
-Builds from source do not update themselves.
-
-Usage telemetry is on by default in upstream releases. Turn it off in Settings → Privacy.
-Mods are trusted code, not sandboxed extensions. Read [security and privacy](docs/security.md) before installing someone else's mod.
+Fork packages use source-build behavior for upstream reporting. Local source builds use the update sources configured at build time. Mods run as trusted code. Read [the security model](docs/security.md) before installing someone else's mod.
 
 ## For agents
 
@@ -146,7 +106,7 @@ Clone this repo with its submodules. Use Rust 1.95.0 and Zig 0.16.0, the version
 Linux needs the development packages listed in that workflow.
 
 ```sh
-git clone --recurse-submodules https://github.com/herdrdev/herdr-app.git
+git clone --recurse-submodules https://github.com/xuhuanhello/herdr-app.git
 cd herdr-app
 just build
 just test
@@ -169,3 +129,9 @@ python scripts/bench.py --bin <app executable> --set spinners --seconds 20
 The runner requires `hc` on PATH and uses the Python executable running the script. It prints a unique artifact folder with the run settings, counters and results, then stops its private app, terminals and core. Every set uses Python fixture programs; the default set’s TUI workload replaces historical `btop` measurements. `--only spinners` measures just the quiet native spinner scenario. `--set titles` runs eight agents whose titles spin after a prefix (`π ⠹ task`) on the main layout. Keep the window visible and the display awake, and compare the same window activity and display settings; inactive windows may draw at a lower rate. Windows records visibility, foreground activity and display Hz at each measurement boundary; other platforms mark these observations unavailable. Visibility does not establish occlusion. Draws are window render calls. Render-to-paint elapsed time stops before scene finalization, backend drawing, uploads and presentation; it is separate from OS process CPU time. Neither measures physical presentation or the FPS HUD’s derived MAX FPS.
 
 `python scripts/bench_compare.py ghostty --root <artifact folder>` reuses a run’s fake agent for the macOS comparison. Benchmark checks: `python -m unittest discover -s scripts -p test_bench.py`.
+
+## Releases and attribution
+
+The fork's `master` workflow builds the Windows and Mac archives and verifies their assets before publishing to GitHub. See [the Mac signing checklist](https://github.com/xuhuanhello/herdr-core/blob/master/distribution/macos-signing.md) for the signing environment and the first-install checks.
+
+This fork is based on [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) and the work of its contributors. Its changes include release sources and packaging. See [Apache 2.0](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES), which are included in the release archives.

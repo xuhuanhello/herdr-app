@@ -1,5 +1,10 @@
 # Herdr changelog
 
+## [0.1.19] - 2026-11-30
+
+### New
+- The fork's macOS download is signed with Developer ID and notarized by Apple. (xuhuanhello/herdr-app#5)
+
 ## [0.1.18] - 2026-11-24
 
 ### New

@@ -1,4 +1,5 @@
 #!/bin/bash
+# Personal fork changes: support an ad hoc DMG for validation builds.
 # A drag-and-drop download, independent of the tarballs used by app updates.
 # --local uses hdiutil to package an ad hoc signed build without notarization.
 # The notarized mode requires create-dmg, jq, and the mac-sign/notary-test secrets.
@@ -43,7 +44,7 @@ finish() {
   done < <(hdiutil info -plist | plutil -convert json -o - - | jq -r --arg prefix "$work/" \
     '.images[] | select(.["image-path"] | startswith($prefix)) | .["system-entities"][] | select(has("mount-point")) | .["dev-entry"]')
   {
-    echo '### macOS DMG (does not gate update publishing)'
+    echo '### macOS DMG'
     echo "- Started: $start"
     echo "- Finished: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "- Build/sign: $build_seconds seconds"

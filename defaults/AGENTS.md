@@ -1,5 +1,7 @@
 # Herdr app
 
+<!-- Personal fork changes: document the fork update source. -->
+
 <!-- Written by the Herdr app on every start. Edits here are overwritten. -->
 
 If `AGENTS.local.md` is in this folder, read it too: the person's own notes

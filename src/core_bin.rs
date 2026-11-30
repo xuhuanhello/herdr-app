@@ -1,3 +1,4 @@
+//! Personal fork changes: route Core installation through the configured release source.
 //! Finding herdr-core (`hc`) on this machine. The app doesn't carry one: it
 //! uses the core people installed, or installs the core's own release.
 //!
