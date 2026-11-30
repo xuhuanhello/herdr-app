@@ -2,12 +2,11 @@
 
 Run: uv run --no-project python -m unittest discover -s scripts -p test_distribution.py
 
-Crowr fork changes: check that branding preserves the updater's package path.
+Personal fork changes: check fork release packaging and installer behavior.
 """
 
 import hashlib
 import os
-import plistlib
 import shutil
 import tarfile
 from pathlib import Path
@@ -235,7 +234,7 @@ printf 'dev PATH added' >> "$3"''')
         checkout = self.bin / "checkout"
         for path in [
             "Cargo.toml", "LICENSE", "THIRD-PARTY-NOTICES", "scripts/package",
-            "distribution/app-name", "assets/icons/crowr.svg", "assets/icons/crowr.icns",
+            "assets/icons/herdr-ui-icon-clean.svg", "assets/icons/Herdr.icns",
         ]:
             destination = checkout / path
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -257,13 +256,6 @@ printf 'dev PATH added' >> "$3"''')
                 result = self.run_script(checkout / "scripts/package", os_name, arch)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 with tarfile.open(checkout / f"dist/herdr-app-{target}.tar.gz") as archive:
-                    if os_name == "Darwin":
-                        info = plistlib.load(archive.extractfile("Herdr.app/Contents/Info.plist"))
-                        self.assertEqual(info["CFBundleDisplayName"], "Crowr")
-                        self.assertEqual(info["CFBundleIdentifier"], "dev.herdr.app")
-                        self.assertEqual(info["CFBundleExecutable"], "Herdr")
-                        self.assertEqual(archive.extractfile(f"{prefix}/Crowr.icns").read(),
-                                         (ROOT / "assets/icons/crowr.icns").read_bytes())
                     for name in ("LICENSE", "THIRD-PARTY-NOTICES"):
                         self.assertEqual(
                             archive.extractfile(f"{prefix}/{name}").read(),

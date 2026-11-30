@@ -63,15 +63,13 @@ pub fn dispatch_edit(action: &ShellAction, terminal_focused: bool, window: &mut 
 
 /// GPUI registers the menu named "Window" as the app's windows menu, so
 /// macOS adds its own window items there (tiling, the window list).
-/// The Crowr fork uses its distribution name for the application menu.
 pub(crate) fn menus(layouts: &[String], shown: Option<&str>) -> Vec<Menu> {
-    let app = crate::APP_NAME;
     let layout_items = layouts
         .iter()
         .map(|name| command(name, &format!("layout.switch:{name}")).checked(Some(name.as_str()) == shown))
         .chain([MenuItem::separator(), command("Next Layout", "layout.switch")]);
     vec![
-        Menu::new(app).items([
+        Menu::new("Herdr").items([
             command("What's New", "app.whats_new"),
             command("Check for Updates…", "app.settings:updates"),
             MenuItem::separator(),
@@ -79,11 +77,11 @@ pub(crate) fn menus(layouts: &[String], shown: Option<&str>) -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),
             MenuItem::separator(),
-            command(&format!("Hide {app}"), "app.hide"),
+            command("Hide Herdr", "app.hide"),
             command("Hide Others", "app.hide_others"),
             command("Show All", "app.show_all"),
             MenuItem::separator(),
-            command(&format!("Quit {app}"), "app.quit"),
+            command("Quit Herdr", "app.quit"),
         ]),
         Menu::new("File").items([
             command("New Tab", "tab.new"),
@@ -130,7 +128,7 @@ pub(crate) fn menus(layouts: &[String], shown: Option<&str>) -> Vec<Menu> {
         ]),
         Menu::new("Help").items([
             command("Keyboard Shortcuts", "app.help"),
-            command(&format!("Welcome to {app}"), "app.welcome"),
+            command("Welcome to Herdr", "app.welcome"),
             MenuItem::separator(),
             command("Send Feedback…", "app.feedback"),
         ]),
@@ -190,7 +188,7 @@ mod tests {
         assert_eq!(key("New Tab").as_deref(), Some("cmd-t"));
         assert_eq!(key("Split Right").as_deref(), Some("cmd-d"));
         assert_eq!(key("Settings…").as_deref(), Some("cmd-,"));
-        assert_eq!(key(&format!("Quit {}", crate::APP_NAME)).as_deref(), Some("cmd-q"));
+        assert_eq!(key("Quit Herdr").as_deref(), Some("cmd-q"));
         assert_eq!(key("Copy").as_deref(), Some("cmd-c"));
         assert_eq!(key("Toggle Sidebar").as_deref(), Some("cmd-b"));
         assert_eq!(key("Minimize").as_deref(), Some("cmd-m"));

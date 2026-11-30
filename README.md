@@ -1,27 +1,25 @@
-# Crowr
+# Herdr
 
-<img src="assets/icons/crowr.png" width="88" alt="Crowr's charcoal rooster icon">
+Herdr is a desktop workspace for terminals and coding agents. This repository is an unofficial personal fork of [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app), maintained by `xuhuanhello`. The fork adds its own release packages and uses the existing terminal protocol and data layout. Its matching [herdr-core fork](https://github.com/xuhuanhello/herdr-core) provides Core builds.
 
-Crowr is a desktop workspace for terminals and coding agents. It is a personal fork of [Herdr](https://github.com/herdrdev/herdr-app), built and distributed from [xuhuanhello/herdr-app](https://github.com/xuhuanhello/herdr-app). Crowr uses the Herdr terminal protocol and data layout with [Crowr Core](https://github.com/xuhuanhello/herdr-core).
+## Install from this fork
 
-## Install Crowr
+Open [this fork's GitHub Releases](https://github.com/xuhuanhello/herdr-app/releases) for Apple Silicon and Windows x64 downloads. Each release includes `SHA256SUMS` so you can check the downloaded file.
 
-Open [Crowr's GitHub Releases](https://github.com/xuhuanhello/herdr-app/releases) for Apple Silicon and Windows x64 downloads. Each release includes `SHA256SUMS` so you can check the downloaded file.
-
-- **Apple Silicon.** Open `Crowr.dmg` and drag `Crowr.app` to Applications. Older packages on this fork used the name `Herdr.dmg`. The macOS tarball is the app updater's package.
+- **Apple Silicon.** Open `Herdr.dmg` and drag `Herdr.app` to Applications. The macOS tarball is the app updater's package.
 - **Windows x64.** Extract the Windows archive and open `herdr-app/herdr-app.exe`. Keep the folder together so the updater can identify it.
 
-When setup asks for Core, select **Install it for me** or use the [Crowr Core installation instructions](https://github.com/xuhuanhello/herdr-core#install-crowr-core). On macOS the standard SSH entry is `~/.local/bin/herdr-core`.
+When setup asks for Core, select **Install it for me** or use the [Core fork installation instructions](https://github.com/xuhuanhello/herdr-core#install-from-this-fork). On macOS the standard SSH entry is `~/.local/bin/herdr-core`.
 
 For other platforms, see [Build from source](#build-from-source) or the [upstream installation guide](https://github.com/herdrdev/herdr-app#install) for Herdr's own builds.
 
-## Move an existing installation to Crowr
+## Upgrade an existing installation
 
-1. Quit the old desktop app. The Core process continues running its terminals.
-2. Install Crowr from the matching fork release. Open the app and confirm your spaces and sessions appear. The app reads the existing `~/.config/herdr-app` data, or the existing `HERDR_APP_HOME` if you set one.
-3. On macOS, move the old desktop bundle to Trash after confirming Crowr opens your existing work. The new Finder filename is `Crowr.app`. Keep the Core state and configuration directories.
+1. Quit the desktop app. The Core process continues running its terminals.
+2. On the first switch to a Developer ID release, update Core with the fork installer so the new release can verify its own signing identity.
+3. On macOS, open the fork's `Herdr.dmg` and replace `Herdr.app` in the same Applications folder. Open the app and confirm your existing spaces and sessions appear. The app reads `~/.config/herdr-app` by default, or the existing `HERDR_APP_HOME` if you set one.
 
-When switching from the fork's temporary signature to Developer ID, macOS can ask for permissions again. For the first signed Core, use the fork installer so the replacement can verify its release identity. Later Core updates use `hc update` as usual.
+The first switch from a temporary signature to Developer ID can require granting macOS permissions again. Later Core updates use `hc update` as usual.
 
 ## Find your work
 
@@ -63,7 +61,7 @@ Settings > Look also adjusts terminal line height, cell width and scroll speed. 
 The built-in layouts include Herdr, Terminals and Herdr 98.
 A **layout** arranges the window. **Mods** are small JavaScript programs that draw its panels, menus and dialogs.
 
-Duplicate a shipped layout or mod before changing its structure or code. Crowr updates the shipped copies on start and keeps your personal copies.
+Duplicate a shipped layout or mod before changing its structure or code. Herdr updates the shipped copies on start and keeps your personal copies.
 Save a personal layout, mod or key file and the window reloads it.
 A broken edit keeps the last good version and reports the error.
 
@@ -77,8 +75,8 @@ Linux and Windows keep Ctrl+A for the shell; bind `terminal.select_all` in `keys
 
 ## Updates and privacy
 
-Packaged Crowr builds check [App Releases](https://github.com/xuhuanhello/herdr-app/releases) and [Core Releases](https://github.com/xuhuanhello/herdr-core/releases) separately. The updater checks the archive hash, then applies the app update on restart. Core runs independently, so restarting the window leaves your terminals running.
-Settings → Updates shows available versions. Updates use Cargo version numbers. A newly repackaged build with the same version can be installed by downloading it from Releases.
+Packaged builds from this fork check [App Releases](https://github.com/xuhuanhello/herdr-app/releases) and [Core Releases](https://github.com/xuhuanhello/herdr-core/releases) separately. The updater checks the archive hash, then applies the app update on restart. Core runs independently, so restarting the window leaves your terminals running.
+Settings → Updates shows available versions. The updater offers releases with a higher Cargo version. To migrate from an older package whose version carried a fork suffix, download and install the replacement packages once.
 
 Fork packages use source-build behavior for upstream reporting. Local source builds use the update sources configured at build time. Mods run as trusted code. Read [the security model](docs/security.md) before installing someone else's mod.
 
@@ -118,7 +116,7 @@ just install
 Install [just](https://github.com/casey/just) to use these recipes.
 The platform installer builds a release and adds the app to your desktop.
 On Linux it links to this checkout, so keep the checkout in place.
-Quit and reopen Crowr to use the new build.
+Quit and reopen Herdr to use the new build.
 
 Documentation checks also need [Bun](https://bun.sh): `just docs-check` checks generated pages and CLI examples; `just docs-generate` refreshes the reference pages.
 
@@ -136,4 +134,4 @@ The runner requires `hc` on PATH and uses the Python executable running the scri
 
 The fork's `master` workflow builds the Windows and Mac archives and verifies their assets before publishing to GitHub. See [the Mac signing checklist](https://github.com/xuhuanhello/herdr-core/blob/master/distribution/macos-signing.md) for the signing environment and the first-install checks.
 
-Crowr is based on [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) and the work of its contributors. This fork adds its own branding, release sources and packaging. The rooster artwork was generated for this fork. See [Apache 2.0](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES), which are included in the release archives.
+This fork is based on [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) and the work of its contributors. Its changes include release sources and packaging. See [Apache 2.0](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES), which are included in the release archives.

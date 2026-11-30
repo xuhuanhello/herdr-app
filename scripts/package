@@ -1,11 +1,11 @@
 #!/bin/bash
+# Personal fork changes: support fork release sources and local packaging.
 # Builds a release of the app for this machine and packs it:
 #
 #   scripts/package            -> dist/herdr-app-<os>-<arch>.tar.gz
 #   scripts/package <triple>   -> the same for another supported Rust target
 #   scripts/package --local [triple] -> package with source-build behavior
 # Fork CI enables App and Core releases with --local and keeps upstream reporting off.
-# Crowr fork changes: release feeds, product display name and icons.
 #
 # Linux: a folder holding herdr-app and the icon.
 # macOS: Herdr.app, signed with APPLE_CERTIFICATE_P12 when available,
@@ -24,7 +24,6 @@ if [[ ${1:-} == --local ]]; then
 fi
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-app_name=$(< distribution/app-name)
 
 triple=${1:-}
 if [[ -n $triple ]]; then
@@ -81,7 +80,7 @@ if [[ $os == linux || $os == windows ]]; then
   dir="$work/herdr-app"
   mkdir -p "$dir"
   if [[ $os == windows ]]; then cp "$bin/herdr-app.exe" "$dir/"; else cp "$bin/herdr-app" "$dir/"; fi
-  cp assets/icons/crowr.svg "$dir/herdr-app.svg"
+  cp assets/icons/herdr-ui-icon-clean.svg "$dir/herdr-app.svg"
   cp LICENSE THIRD-PARTY-NOTICES "$dir/"
   notices_path=herdr-app/THIRD-PARTY-NOTICES
   tar -czf "$out" -C "$work" herdr-app
@@ -89,7 +88,7 @@ else
   app="$work/Herdr.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp "$bin/herdr-app" "$app/Contents/MacOS/Herdr"
-  cp assets/icons/crowr.icns "$app/Contents/Resources/Crowr.icns"
+  cp assets/icons/Herdr.icns "$app/Contents/Resources/Herdr.icns"
   cp LICENSE THIRD-PARTY-NOTICES "$app/Contents/Resources/"
   notices_path=Herdr.app/Contents/Resources/THIRD-PARTY-NOTICES
   cat > "$app/Contents/Info.plist" <<PLIST
@@ -98,15 +97,15 @@ else
 <plist version="1.0"><dict>
     <key>CFBundleExecutable</key><string>Herdr</string>
     <key>CFBundleIdentifier</key><string>dev.herdr.app</string>
-    <key>CFBundleName</key><string>$app_name</string>
-    <key>CFBundleDisplayName</key><string>$app_name</string>
-    <key>CFBundleIconFile</key><string>Crowr</string>
+    <key>CFBundleName</key><string>Herdr</string>
+    <key>CFBundleDisplayName</key><string>Herdr</string>
+    <key>CFBundleIconFile</key><string>Herdr</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$version</string>
-    <key>NSMicrophoneUsageDescription</key><string>Terminal programs running in $app_name can use the microphone, for example for voice input.</string>
-    <key>NSCameraUsageDescription</key><string>Terminal programs running in $app_name can use the camera.</string>
-    <key>NSAppleEventsUsageDescription</key><string>Terminal programs running in $app_name can use AppleScript to control other apps.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Terminal programs running in Herdr can use the microphone, for example for voice input.</string>
+    <key>NSCameraUsageDescription</key><string>Terminal programs running in Herdr can use the camera.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Terminal programs running in Herdr can use AppleScript to control other apps.</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>LSEnvironment</key><dict/></dict></plist>

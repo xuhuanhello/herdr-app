@@ -48,7 +48,6 @@ def publish():
 
     with Path("Cargo.toml").open("rb") as cargo:
         version = tomllib.load(cargo)["package"]["version"]
-    app_name = Path("distribution/app-name").read_text(encoding="utf-8").strip()
     dist = Path("dist")
     targets = {}
     files = {}
@@ -56,7 +55,7 @@ def publish():
         archive = dist / f"herdr-app-{target}.tar.gz"
         files[archive] = hashlib.sha256(archive.read_bytes()).hexdigest()
         targets[target] = {"url": f"{repo_url}/releases/download/{tag}/{archive.name}", "sha256": files[archive]}
-    dmg = dist / f"{app_name}.dmg"
+    dmg = dist / "Herdr.dmg"
     files[dmg] = hashlib.sha256(dmg.read_bytes()).hexdigest()
     sums = dist / "SHA256SUMS"
     sums.write_text("".join(f"{sha}  {path.name}\n" for path, sha in files.items()), encoding="ascii")
@@ -71,12 +70,12 @@ def publish():
         build_url = f"{repo_url}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
         print(gh(
             "release", "create", tag, "--repo", repo, "--target", commit, "--draft",
-            "--title", f"{app_name} {version}",
+            "--title", f"Herdr {version}",
             "--notes", (
                 f"Windows x64 and macOS arm64 builds from [`{commit[:7]}`]({repo_url}/commit/{commit}). "
-                f"Open {dmg.name} to install the Mac app. "
-                "[Based on Herdr](https://github.com/herdrdev/herdr-app). "
-                f"[CI run]({build_url}) · [Installation notes]({repo_url}#install-crowr)"
+                "Open Herdr.dmg to install the Mac app. "
+                "This is an unofficial build from the xuhuanhello fork of [Herdr](https://github.com/herdrdev/herdr-app). "
+                f"[CI run]({build_url}) · [Installation notes]({repo_url}#install-from-this-fork)"
             ),
         ))
     gh("release", "upload", tag, *(str(path) for path in files), "--repo", repo, "--clobber")

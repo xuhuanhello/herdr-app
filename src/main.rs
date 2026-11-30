@@ -1,5 +1,4 @@
 // Windows: a window app, but tests inherit Cargo's console for their child processes.
-// Crowr fork changes: display name used by the desktop app.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod badge;
@@ -43,8 +42,6 @@ mod win32_keys;
 mod window;
 
 use gpui::*;
-
-pub(crate) const APP_NAME: &str = include_str!("../distribution/app-name").trim_ascii();
 
 const HELP: &str = "\
 herdr-app: the Herdr desktop app. With no arguments it opens the window.
@@ -244,7 +241,7 @@ pub fn open_main(core: std::sync::Arc<hc::Core>, requests: async_channel::Receiv
                 // macOS: always see-through, so a layout can draw its own title bar
                 // live; the app drags the window (window/titlebar.rs).
                 titlebar: Some(TitlebarOptions {
-                    title: Some(APP_NAME.into()),
+                    title: Some("Herdr".into()),
                     // Windows: hidden for good (it can't change live); the app draws it.
                     appears_transparent: cfg!(any(target_os = "macos", windows)),
                     traffic_light_position: cfg!(target_os = "macos").then(|| point(px(12.0), px(7.0))),

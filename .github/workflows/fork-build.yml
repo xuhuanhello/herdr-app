@@ -78,7 +78,6 @@ jobs:
           staging="$RUNNER_TEMP/herdr-dmg-app"
           app="$staging/Herdr.app"
           archive=dist/herdr-app-macos-aarch64.tar.gz
-          dmg="dist/$(< distribution/app-name).dmg"
           mkdir -p "$staging"
           tar -xzf "$archive" -C "$staging"
           if [[ $FORK_MAC_RELEASE == true ]]; then
@@ -91,20 +90,20 @@ jobs:
             scripts/mac-sign "$app"
             identity=$(codesign -dvv "$app" 2>&1)
             grep -Fx "TeamIdentifier=$APPLE_TEAM_ID" <<< "$identity"
-            scripts/mac-dmg "$app" "$dmg"
+            scripts/mac-dmg "$app" dist/Herdr.dmg
             # The notary service issues a ticket for the app inside the DMG too.
             xcrun stapler staple "$app"
             xcrun stapler validate "$app"
             tar -czf "$archive" -C "$staging" Herdr.app
           else
-            scripts/mac-dmg --local "$app" "$dmg"
+            scripts/mac-dmg --local "$app" dist/Herdr.dmg
           fi
       - name: Test the updater on validation branches
         if: github.ref_name != github.event.repository.default_branch
         env:
           HERDR_TEST_TMPDIR: ${{ runner.temp }}
           HERDR_APP_HOME: ${{ runner.temp }}/herdr-updater-test
-        run: cargo test --release --locked -p herdr-app --bin herdr-app -- update::tests update_notes::tests macos::tests
+        run: cargo test --release --locked -p herdr-app --bin herdr-app -- update::tests update_notes::tests
       - name: Record sources for the next build
         run: scripts/ci-sources record
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -112,7 +111,7 @@ jobs:
           name: herdr-app-${{ matrix.target }}
           path: |
             dist/herdr-app-${{ matrix.target }}.tar.gz
-            dist/*.dmg
+            dist/Herdr.dmg
           if-no-files-found: error
           retention-days: 7
 

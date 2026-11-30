@@ -1,6 +1,6 @@
 # Herdr app
 
-<!-- Crowr fork changes: document the fork update source. -->
+<!-- Personal fork changes: document the fork update source. -->
 
 <!-- Written by the Herdr app on every start. Edits here are overwritten. -->
 
