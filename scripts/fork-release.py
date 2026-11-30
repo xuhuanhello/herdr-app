@@ -70,11 +70,11 @@ def publish():
         build_url = f"{repo_url}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
         print(gh(
             "release", "create", tag, "--repo", repo, "--target", commit, "--draft",
-            "--title", f"Herdr {version}",
+            "--title", f"Herdr {version} (xuhuanhello fork)",
             "--notes", (
+                "This is an unofficial build from the xuhuanhello fork of [Herdr](https://github.com/herdrdev/herdr-app).\n\n"
                 f"Windows x64 and macOS arm64 builds from [`{commit[:7]}`]({repo_url}/commit/{commit}). "
                 "Open Herdr.dmg to install the Mac app. "
-                "This is an unofficial build from the xuhuanhello fork of [Herdr](https://github.com/herdrdev/herdr-app). "
                 f"[CI run]({build_url}) · [Installation notes]({repo_url}#install-from-this-fork)"
             ),
         ))
