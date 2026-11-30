@@ -6,7 +6,9 @@
 //!   terminals kept);
 //! - a newer generation than this app speaks: update the app.
 //! Then the main window opens.
+//! Crowr fork changes: use the fork icon and name in the setup window.
 
+use crate::APP_NAME;
 use crate::hc::{Core, Mismatch};
 use crate::mods::Request;
 use crate::settings::{self, color as c};
@@ -15,7 +17,7 @@ use gpui::*;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-const ICON: &[u8] = include_bytes!("../assets/icons/herdr-ui-icon-clean.png");
+const ICON: &[u8] = include_bytes!("../assets/icons/crowr.png");
 const CORE_PLACE: &str = if cfg!(windows) { r"%LOCALAPPDATA%\Programs\herdr-core" } else { "~/.local/bin" };
 
 fn install_command(url: &str) -> String {
@@ -73,7 +75,7 @@ pub struct Setup {
 pub fn open(need: Need, requests: async_channel::Receiver<Request>, cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(620.0), px(460.0)), cx))),
-        titlebar: Some(TitlebarOptions { title: Some("Herdr".into()), ..Default::default() }),
+        titlebar: Some(TitlebarOptions { title: Some(APP_NAME.into()), ..Default::default() }),
         app_id: Some("herdr-app".into()),
         ..Default::default()
     };
@@ -164,36 +166,36 @@ impl Setup {
     fn words(&self) -> (String, String, String) {
         match &self.need {
             Need::Install => (
-                "Herdr needs herdr-core".into(),
-                "herdr-core runs your terminals and agents, and keeps them alive when this window closes. Herdr couldn't find it on this computer.".into(),
+                format!("{APP_NAME} needs herdr-core"),
+                "herdr-core runs your terminals and agents, and keeps them alive when this window closes. The app couldn't find it on this computer.".into(),
                 format!("Install it for me puts it in {CORE_PLACE} (with hc), like its own installer: {}",
                     install_command(&crate::update::core_installer_url(&crate::update::core_releases()))),
             ),
             Need::Connect(error) => (
-                "Herdr can't connect to herdr-core".into(),
+                format!("{APP_NAME} can't connect to herdr-core"),
                 error.clone(),
                 "Once you've resolved this, try again.".into(),
             ),
             Need::Fix(Mismatch::TooOld { have, need }) => (
-                "Herdr needs a newer herdr-core".into(),
-                format!("Yours is {have}; this Herdr needs {need} or newer. Updating keeps your terminals running."),
+                format!("{APP_NAME} needs a newer herdr-core"),
+                format!("Yours is {have}. {APP_NAME} needs {need} or newer. Updating keeps your terminals running."),
                 "Or update it yourself: hc update".into(),
             ),
             Need::Fix(Mismatch::Missing(methods)) => (
-                "Herdr needs a newer herdr-core".into(),
-                format!("Your herdr-core can't do everything this Herdr needs ({}). Updating keeps your terminals running.", methods.join(", ")),
+                format!("{APP_NAME} needs a newer herdr-core"),
+                format!("Your herdr-core can't do everything {APP_NAME} needs ({}). Updating keeps your terminals running.", methods.join(", ")),
                 "Or update it yourself: hc update".into(),
             ),
             Need::Fix(Mismatch::Newer { generation }) => (
-                "This Herdr is older than your herdr-core".into(),
-                format!("Your herdr-core speaks a newer protocol (generation {generation}) than this Herdr understands. Update Herdr; your terminals keep running."),
+                format!("This {APP_NAME} is older than your herdr-core"),
+                format!("Your herdr-core speaks a newer protocol (generation {generation}) than {APP_NAME} understands. Your terminals keep running while you update the app."),
                 {
                     let releases = crate::update::app_releases();
                     if releases.ends_with("/releases") {
-                        format!("Download a newer Herdr from {releases}.")
+                        format!("Download a newer {APP_NAME} from {releases}.")
                     } else {
                         let file = if cfg!(windows) { "install.ps1" } else { "install.sh" };
-                        format!("Update Herdr: {}", install_command(&format!("{releases}/app/{file}")))
+                        format!("Update {APP_NAME}: {}", install_command(&format!("{releases}/app/{file}")))
                     }
                 },
             ),

@@ -1,3 +1,4 @@
+//! Crowr fork changes: route App and Core checks through their configured release sources.
 //! The app's own updates. An installed app (Linux: `~/.local/share/herdr-app`,
 //! macOS: `Herdr.app`) checks `releases.herdr.dev/app/latest.json` a little
 //! after it opens and every hour, downloads a newer build for this

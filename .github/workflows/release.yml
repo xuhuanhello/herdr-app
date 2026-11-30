@@ -1,3 +1,4 @@
+# Crowr fork changes: publish the fork through its GitHub release workflow.
 # A release of the app: push a tag `v<version>` matching Cargo.toml. Each
 # platform builds and packs the app (scripts/package; no core inside, people
 # get the core's own release); then everything goes to the

@@ -1,4 +1,5 @@
 # Builds this checkout and installs it for the current Windows user.
+# Crowr fork changes: local installer icon.
 function Install-HerdrAppFiles($Binary, $Icon, $Destination) {
     $ErrorActionPreference = "Stop"
     $Destination = [IO.Path]::GetFullPath($Destination)
@@ -48,7 +49,7 @@ try {
     cargo build --release --locked --target-dir target
     if ($LASTEXITCODE) { throw "Herdr build failed (exit $LASTEXITCODE)." }
     $dir = Join-Path $env:LOCALAPPDATA "Programs\herdr-app"
-    Install-HerdrAppFiles "target\release\herdr-app.exe" "assets\icons\herdr-ui-icon-clean.svg" $dir
+    Install-HerdrAppFiles "target\release\herdr-app.exe" "assets\icons\crowr.svg" $dir
 } finally {
     Pop-Location
 }

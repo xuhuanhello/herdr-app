@@ -18,3 +18,4 @@
 
 - Set the same Actions secrets in each fork's `release` environment, restricted to the default branch. Use `APPLE_CERTIFICATE_P12` for the base64-encoded Developer ID Application export including the private key, and `APPLE_CERTIFICATE_PASSWORD` for its password. Use `APPLE_API_KEY` for the App Store Connect team key's .p8 contents, plus `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`.
 - The Mac release signs and notarizes the DMG, then staples the matching app ticket before repacking the update archive. Keep the signing team and bundle identity `dev.herdr.app` across releases so macOS can recognize updates.
+- Crowr's DMG contains `Crowr.app`. The updater archive keeps its `Herdr.app` entry so a previously released updater can read it. On the first manual install, verify Crowr opens existing work before removing the old desktop bundle. See Core's signing checklist for the `APPLE_TEAM_ID` release variable.
