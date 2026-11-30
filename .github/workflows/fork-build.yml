@@ -22,7 +22,10 @@ jobs:
           - { target: windows-x86_64, runner: windows-2022 }
           - { target: macos-aarch64, runner: macos-26 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    environment: ${{ matrix.target == 'macos-aarch64' && github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && 'release' || 'build' }}
+    timeout-minutes: ${{ matrix.target == 'macos-aarch64' && 75 || 45 }}
+    env:
+      FORK_MAC_RELEASE: ${{ matrix.target == 'macos-aarch64' && github.event_name == 'push' && github.ref_name == github.event.repository.default_branch }}
     defaults:
       run:
         shell: bash
@@ -59,12 +62,35 @@ jobs:
           HERDR_APP_FORK_RELEASES: ${{ github.server_url }}/${{ github.repository }}/releases
           HERDR_APP_FORK_CORE_RELEASES: https://github.com/xuhuanhello/herdr-core/releases
         run: scripts/package --local
-      - name: Package the macOS disk image
+      - name: Install notarized DMG tools
+        if: env.FORK_MAC_RELEASE == 'true'
+        run: brew install create-dmg jq
+      - name: Package the macOS disk image and update archive
         if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE_P12: ${{ env.FORK_MAC_RELEASE == 'true' && secrets.APPLE_CERTIFICATE_P12 || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ env.FORK_MAC_RELEASE == 'true' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_API_KEY: ${{ env.FORK_MAC_RELEASE == 'true' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_KEY_ID: ${{ env.FORK_MAC_RELEASE == 'true' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ env.FORK_MAC_RELEASE == 'true' && secrets.APPLE_API_ISSUER || '' }}
         run: |
-          mkdir -p "$RUNNER_TEMP/herdr-dmg-app"
-          tar -xzf dist/herdr-app-macos-aarch64.tar.gz -C "$RUNNER_TEMP/herdr-dmg-app"
-          scripts/mac-dmg --local "$RUNNER_TEMP/herdr-dmg-app/Herdr.app" dist/Herdr.dmg
+          staging="$RUNNER_TEMP/herdr-dmg-app"
+          app="$staging/Herdr.app"
+          archive=dist/herdr-app-macos-aarch64.tar.gz
+          mkdir -p "$staging"
+          tar -xzf "$archive" -C "$staging"
+          if [[ $FORK_MAC_RELEASE == true ]]; then
+            : "${APPLE_CERTIFICATE_P12:?missing release certificate}"
+            : "${APPLE_CERTIFICATE_PASSWORD:?missing release certificate password}"
+            scripts/mac-sign "$app"
+            scripts/mac-dmg "$app" dist/Herdr.dmg
+            # The notary service issues a ticket for the app inside the DMG too.
+            xcrun stapler staple "$app"
+            xcrun stapler validate "$app"
+            tar -czf "$archive" -C "$staging" Herdr.app
+          else
+            scripts/mac-dmg --local "$app" dist/Herdr.dmg
+          fi
       - name: Test the updater on validation branches
         if: github.ref_name != github.event.repository.default_branch
         env:

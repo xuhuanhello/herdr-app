@@ -43,7 +43,7 @@ finish() {
   done < <(hdiutil info -plist | plutil -convert json -o - - | jq -r --arg prefix "$work/" \
     '.images[] | select(.["image-path"] | startswith($prefix)) | .["system-entities"][] | select(has("mount-point")) | .["dev-entry"]')
   {
-    echo '### macOS DMG (does not gate update publishing)'
+    echo '### macOS DMG'
     echo "- Started: $start"
     echo "- Finished: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "- Build/sign: $build_seconds seconds"

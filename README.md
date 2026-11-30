@@ -12,7 +12,7 @@ Updates use the versions in Cargo.toml. A release with a higher version is offer
 
 On Windows, extract the archive to get the `herdr-app` folder.
 On an Apple Silicon Mac, open `Herdr.dmg` and drag `Herdr.app` to Applications.
-The Mac app has an ad hoc signature. If Gatekeeper blocks the first launch, verify the download and follow [Apple's Open Anyway instructions](https://support.apple.com/en-us/102445).
+New Mac releases are Developer ID signed and notarized. The first switch from an ad hoc build may require granting macOS permissions again.
 The macOS `.tar.gz` is used by the built-in updater.
 
 The desktop app uses [this fork's Herdr Core](https://github.com/xuhuanhello/herdr-core/releases) (`hc`).
