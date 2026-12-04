@@ -24,4 +24,4 @@
 
 - For `terminal.send_key`, verify that a named Alt stroke reaches the terminal as Alt on macOS and that physical Option still follows the user's setting. Keep the commands, mod declarations and agent help together.
 - The terminal search layout tests need GPUI debug selectors. Use the normal test profile, or set `profile.release.package.gpui-pre.debug-assertions=true` for focused release-profile tests.
-- The 0.1.20 merge reached `master` without a release workflow run even though Actions and the workflow were active. Check the Actions run for the exact merge commit and replay a missing push event with a follow-up commit.
+- Two 0.1.20 pushes reached `master` without generating an Actions run. If the release run is missing for the exact default-branch commit, use `gh workflow run fork-build.yml --ref master -f publish_release=true`. This uses the same signing environment and asset checks as a release push.
