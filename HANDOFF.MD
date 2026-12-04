@@ -19,3 +19,8 @@
 - Set the same Actions secrets in each fork's `release` environment, restricted to the default branch. Use `APPLE_CERTIFICATE_P12` for the base64-encoded Developer ID Application export including the private key, and `APPLE_CERTIFICATE_PASSWORD` for its password. Use `APPLE_API_KEY` for the App Store Connect team key's .p8 contents, plus `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`.
 - The Mac release signs and notarizes the DMG, then staples the matching app ticket before repacking the update archive. Keep the signing team and bundle identity `dev.herdr.app` across releases so macOS can recognize updates.
 - Use the same `APPLE_TEAM_ID` in both release environments. The DMG and updater archive contain `Herdr.app` with its existing executable and bundle identifier. The first signed DMG replaces the app at its existing path.
+
+## Terminal backports in 0.1.20
+
+- For `terminal.send_key`, verify that a named Alt stroke reaches the terminal as Alt on macOS and that physical Option still follows the user's setting. Keep the commands, mod declarations and agent help together.
+- The terminal search layout tests need GPUI debug selectors. Use the normal test profile, or set `profile.release.package.gpui-pre.debug-assertions=true` for focused release-profile tests.

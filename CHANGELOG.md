@@ -1,5 +1,13 @@
 # Herdr changelog
 
+## [0.1.20] - 2026-12-03
+
+### New
+- Mods and key bindings can send a single key to a terminal with `terminal.send_key`, using the program's current keyboard mode. ([upstream change](https://github.com/herdrdev/herdr-app/commit/583985d4))
+
+### Fixed
+- The search result count stays on one line in narrow terminal splits. ([upstream change](https://github.com/herdrdev/herdr-app/commit/4c14b47b))
+
 ## [0.1.19] - 2026-11-30
 
 ### New
