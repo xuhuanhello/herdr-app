@@ -1,5 +1,17 @@
 # Herdr changelog
 
+## [0.1.21] - 2026-12-04
+
+### New
+- The default layout brings tabs, pane headers, and terminal backgrounds together. Pane headers show the program, working folder, and Git branch. (#9, thanks @ogulcancelik)
+- Settings › Look offers pane gaps, dot or letter markers for spaces, and controls for folding the sidebar and agent helpers. (#9, thanks @ogulcancelik)
+- Mods can read terminal rows and select exact ranges. Layout authors can show their own options in Settings. (#9, thanks @ogulcancelik)
+
+### Fixed
+- A layout update remembers Files and Changes panels, machine folds, and agent pins, including pins waiting for a machine to reconnect. (#9, thanks @ogulcancelik)
+- Full-screen terminal backgrounds reach the pane edges, while short highlights and key bars stay inside the terminal grid. (#9, thanks @ogulcancelik)
+- macOS uses updated window redraw and keyboard handling with GPUI 0.3.14. (#9, thanks @ogulcancelik)
+
 ## [0.1.20] - 2026-12-03
 
 ### New
