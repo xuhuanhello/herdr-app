@@ -25,3 +25,10 @@
 - For `terminal.send_key`, verify that a named Alt stroke reaches the terminal as Alt on macOS and that physical Option still follows the user's setting. Keep the commands, mod declarations and agent help together.
 - The terminal search layout tests need GPUI debug selectors. Use the normal test profile, or set `profile.release.package.gpui-pre.debug-assertions=true` for focused release-profile tests.
 - Two 0.1.20 pushes reached `master` without generating an Actions run. If the release run is missing for the exact default-branch commit, use `gh workflow run fork-build.yml --ref master -f publish_release=true`. This uses the same signing environment and asset checks as a release push.
+
+## Upstream layout and GPUI validation
+
+- Bring the layout migration fixes with the new default. They preserve per-space Files and Changes choices, machine folds, edited layouts, and pending agent pins. The existing Core keeps the original terminal IDs across App replacement in the test session.
+- On macOS, run released preview apps from a path containing `target` to avoid relinking the installed CLI. Keep the inherited `HOME` available for the mod loader. Isolate `HERDR_APP_HOME`, the Core session, and the XDG data paths. Use `herdr-app shot` for the window frame.
+- `scripts/default-layout-upgrade.ts` uses the Linux sandbox. Its layout migration assertions also passed on macOS with a launcher for the isolated test window and Core sessions. For Ghostty builds, use a complete Zig 0.16.0 distribution, including `lib/std/std.zig`.
+- On macOS 27.2.1, two short `scripts/bench.py` TUI runs per build showed 14.0–14.5 to 17.6–18.4 window draws/s in the default layout. Process wakeups also rose with the shared Terminals layout. App CPU measurements varied across the two runs. These runs measure the combined App and GPUI changes.
