@@ -314,12 +314,13 @@ Select a terminal's whole screen and scrollback (default: the focused one), read
 
 ## `terminal.select`
 
-Start a terminal selection (default: the focused one), replacing the old selection. at defaults to "cursor" or takes {row, col}: zero-based cells, rows from the top of the history including the active screen. mode is "cell" (default), "word" or "line" (like double/triple click). Mods read the inclusive endpoints from focused().selection or terminals(); selection.end is the moving end.
+Start a terminal selection (default: the focused one), replacing the old selection. at defaults to "cursor" or takes {row, col}: zero-based cells, rows from the top of the history including the active screen. mode is "cell" (default), "word" or "line" (like double/triple click). With to: {row, col}, the endpoints are exact and the view follows to. Line mode with to selects whole screen rows. Mods read the inclusive endpoints from focused().selection or terminals(); selection.end is the moving end.
 
 | Argument | Required |
 |---|---|
 | `terminal` | no |
 | `at` | no |
+| `to` | no |
 | `mode` | no |
 
 ## `terminal.adjust_selection`
@@ -421,7 +422,7 @@ Show a layout (layouts/<name>.json), or the next one.
 
 ## `layout.clone`
 
-Duplicate a layout as <name>-copy (or as), then show it.
+Duplicate and show a layout, using the requested destination or the next available copy name.
 
 | Argument | Required |
 |---|---|
@@ -547,7 +548,7 @@ No arguments.
 
 ## `app.settings`
 
-Open the settings (section: look, alerts, updates).
+Open Settings. Sections are look, machines, alerts, updates, privacy, and keyboard (macOS only).
 
 | Argument | Required |
 |---|---|

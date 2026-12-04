@@ -107,8 +107,16 @@ fn scroll_state_changed(previous: Option<u64>, current: Option<u64>) -> bool {
     previous.map(|n| n > 0) != current.map(|n| n > 0)
 }
 
+#[derive(Default)]
+struct ProgramPadding {
+    /// The chosen cell background, or no dominant color.
+    choice: Option<Option<Rgb>>,
+    background: Option<Rgb>,
+}
+
 /// What the canvas closures need, shared outside the entity so prepaint can resize.
 struct Grid {
+    padding: Option<ProgramPadding>,
     vt: Vt,
     core: Arc<Core>,
     channel: Option<u32>,
@@ -258,6 +266,22 @@ impl Grid {
         }
     }
 
+    /// Resolve the color from the resized frame that this canvas will paint.
+    fn frame_for_padding(&mut self) -> Option<vt::Frame> {
+        let padding = self.padding.as_mut()?;
+        if padding.background.is_none() && !self.vt.might_render_alt() {
+            return None;
+        }
+        let frame = self.vt.frame();
+        padding.choice = frame.alt_screen.then(|| padding_background(&frame, padding.choice)).flatten();
+        padding.background = match padding.choice {
+            Some(Some(color)) => Some(color),
+            Some(None) if frame.bg != vt::theme().bg && crate::settings::get().terminal_opacity == 1. => Some(frame.bg),
+            _ => None,
+        };
+        Some(frame)
+    }
+
     /// Sizes the screen to `cols` x `rows` of `cell` at `scale`; the program hears of a change.
     fn fit(&mut self, cols: u16, rows: u16, cell: Size<Pixels>, scale: f32) {
         self.cell = cell;
@@ -323,6 +347,7 @@ impl TerminalView {
             right_click_to_program: false,
             sending: Vec::new(),
             grid: Rc::new(RefCell::new(Grid {
+                padding: None,
                 vt: Vt::new(size_hint.0.max(2), size_hint.1.max(1)),
                 core: core.clone(),
                 channel: None,
@@ -560,6 +585,11 @@ impl TerminalView {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn ingest_test_output(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
+        assert!(self.ingest([Stream::Data(bytes.to_vec())], cx));
+    }
+
     /// Feeds relayed bytes in; returns false once the stream is over.
     fn ingest(&mut self, batch: impl IntoIterator<Item = Stream>, cx: &mut Context<Self>) -> bool {
         let mut open = true;
@@ -617,7 +647,7 @@ impl TerminalView {
             self._render_hold = deadline.map(|deadline| (deadline, cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(deadline.saturating_duration_since(Instant::now())).await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.shown_in.get() == FRAME.load(Ordering::Relaxed) {
+                    if this.on_screen_this_frame() {
                         cx.notify();
                     }
                 });
@@ -627,7 +657,7 @@ impl TerminalView {
         // Output in a terminal nobody sees doesn't redraw the window; it's
         // drawn fresh when shown again. Nor does output that changed nothing
         // on screen (an agent spinning its title).
-        if self.shown_in.get() == FRAME.load(Ordering::Relaxed) && self.grid.borrow_mut().vt.shows_change() {
+        if self.on_screen_this_frame() && self.grid.borrow_mut().vt.shows_change() {
             self.redraw_soon(cx);
         }
         open
@@ -655,6 +685,27 @@ impl TerminalView {
             })
             .detach();
         }
+    }
+
+    pub(crate) fn set_padding_extension(view: &Entity<Self>, extend: bool, cx: &mut App) -> Option<Rgb> {
+        let (background, redraw) = {
+            let mut grid = view.read(cx).grid.borrow_mut();
+            let changed = grid.padding.is_some() != extend;
+            if changed {
+                grid.padding = extend.then(ProgramPadding::default);
+            }
+            let redraw = changed && grid.vt.rendered_alt_screen();
+            (grid.padding.as_ref().and_then(|padding| padding.background), redraw)
+        };
+        if redraw {
+            let id = view.entity_id();
+            cx.defer(move |cx| cx.notify(id));
+        }
+        background
+    }
+
+    pub(crate) fn program_background(&self) -> Option<Rgb> {
+        self.grid.borrow().padding.as_ref().and_then(|padding| padding.background)
     }
 
     /// The window puts this terminal on screen in the frame it's building.
@@ -877,7 +928,11 @@ impl TerminalView {
                     None => "cell",
                     Some(value) => value.as_str().ok_or("terminal.select mode is cell, word or line")?,
                 };
-                grid.vt.select_at(at, mode)?;
+                let to = args.get("to").map(|value| {
+                    serde_json::from_value::<vt::CellPosition>(value.clone())
+                        .map_err(|_| "terminal.select to is {row, col} with nonnegative whole numbers")
+                }).transpose()?;
+                grid.vt.select_at(at, to, mode)?;
             }
             "terminal.adjust_selection" => {
                 let direction = args.get("direction").and_then(serde_json::Value::as_str).ok_or("terminal.adjust_selection needs a direction")?;
@@ -1055,7 +1110,7 @@ impl TerminalView {
         false
     }
 
-    fn scroll(&mut self, ev: &ScrollWheelEvent, _w: &mut Window, cx: &mut Context<Self>) {
+    fn scroll(&mut self, ev: &ScrollEvent, _w: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         let mut g = self.grid.borrow_mut();
         let steps = scroll_delta_steps(&mut self.scrolled, ev.delta, ev.touch_phase, g.cell, g.vt.cols, g.vt.rows, crate::settings::get().terminal_scroll_speed);
@@ -1102,6 +1157,10 @@ impl TerminalView {
         drop(g);
         self.publish_scroll_if_changed(cx);
         cx.notify();
+    }
+
+    pub fn text_rows(&self, from: u64, count: u64) -> vt::TextRows {
+        self.grid.borrow().vt.text_rows(from, count)
     }
 
     /// History scroll metrics for mods (`panes().scroll`). None on the alternate screen.
@@ -1660,7 +1719,14 @@ fn paste_image_fallback(vt: &mut vt::Vt, text: Option<&str>) -> Option<Vec<u8>> 
 
 fn synthetic_key(keys: &str) -> Result<KeyDownEvent, String> {
     let invalid = || format!("unknown terminal key {keys:?}; use one key in keys.json syntax");
-    let mut keystroke = Keystroke::parse(keys).map_err(|_| invalid())?;
+    let os = if cfg!(target_os = "macos") {
+        gpui::OperatingSystem::Mac
+    } else if cfg!(target_os = "windows") {
+        gpui::OperatingSystem::Windows
+    } else {
+        gpui::OperatingSystem::Linux
+    };
+    let mut keystroke = Keystroke::parse_with_os(keys, os).map_err(|_| invalid())?;
     let (key, shifted, base) = map_key(&keystroke.key).ok_or_else(invalid)?;
     if key == GHOSTTY_KEY_UNIDENTIFIED || keystroke.key_char.is_some() {
         return Err(invalid());
@@ -2018,7 +2084,7 @@ fn fallback_size(c: &vt::Cell, font: &Font, width: Pixels, ts: &gpui::WindowText
 
 /// One piece of a row's drawing, in cells from the row's start.
 enum RowOp {
-    Bg { from: usize, to: usize, color: Hsla },
+    Bg { from: usize, to: usize, color: Hsla, selected: bool },
     Sprite { x: usize, text: String, color: Hsla },
     Icon { x: usize, offset: Point<Pixels>, font: FontId, glyph: GlyphId, size: Pixels, color: Hsla },
     Text { x: usize, line: ShapedLine },
@@ -2035,15 +2101,16 @@ fn row_ops(row: &[vt::Cell], cell: Size<Pixels>, cursor: Option<usize>, window: 
     let mut ops = Vec::new();
     let mut x = 0;
     while x < row.len() {
-        let Some(bg) = row[x].bg else {
+        let Some(bg) = row[x].painted_bg() else {
             x += 1;
             continue;
         };
         let start = x;
-        while x < row.len() && row[x].bg == Some(bg) {
+        let selected = row[x].selection_bg.is_some();
+        while x < row.len() && row[x].painted_bg() == Some(bg) && row[x].selection_bg.is_some() == selected {
             x += 1;
         }
-        ops.push(RowOp::Bg { from: start, to: x, color: hsla(bg) });
+        ops.push(RowOp::Bg { from: start, to: x, color: hsla(bg), selected });
     }
     let mut x = 0;
     while x < row.len() {
@@ -2088,7 +2155,7 @@ fn row_ops(row: &[vt::Cell], cell: Size<Pixels>, cursor: Option<usize>, window: 
             while x < row.len() {
                 let d = &row[x];
                 let same = !d.wide
-                    && (!ligatures || d.bg == c.bg)
+                    && (!ligatures || d.painted_bg() == c.painted_bg())
                     && d.fg == c.fg
                     && d.bold == c.bold
                     && d.italic == c.italic
@@ -2166,7 +2233,120 @@ fn find_input_style() -> InputEditorStyle {
     }
 }
 
-fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, window: &mut Window, cx: &mut App) {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GridEdge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+const BAND_CELLS: usize = 4;
+
+#[cfg(test)]
+mod padding_tests;
+
+fn padding_background(frame: &vt::Frame, previous: Option<Option<Rgb>>) -> Option<Option<Rgb>> {
+    let (top, rest) = frame.rows.split_first()?;
+    if let Some(previous) = previous {
+        let (bottom, middle) = rest.split_last().map_or((&[][..], rest), |(row, rest)| (row.as_slice(), rest));
+        let perimeter = top.iter().chain(bottom).chain(middle.iter().flat_map(|row| {
+            row.first().into_iter().chain(row.last().filter(|_| row.len() > 1))
+        }));
+        let (matches, total) = perimeter.fold((0, 0), |(matches, total), cell| {
+            (matches + usize::from(cell.bg == previous), total + 1)
+        });
+        // A popup can cover the interior without changing the surrounding surface.
+        if matches >= BAND_CELLS && matches * 5 >= total * 4 {
+            return Some(previous);
+        }
+    }
+
+    let cells = || frame.rows.iter().flat_map(|row| row.iter());
+    let (mut candidate, mut votes, mut retained, mut total) = (None, 0, 0, 0);
+    for cell in cells() {
+        total += 1;
+        retained += usize::from(Some(cell.bg) == previous);
+        if votes == 0 {
+            (candidate, votes) = (cell.bg, 1);
+        } else if cell.bg == candidate {
+            votes += 1;
+        } else {
+            votes -= 1;
+        }
+    }
+    if retained >= BAND_CELLS && retained * 10 >= total * 7 {
+        return previous;
+    }
+    let matches = cells().filter(|cell| cell.bg == candidate).count();
+    (matches >= BAND_CELLS && matches * 5 >= total * 4).then_some(candidate)
+}
+
+fn padding_edge_band(len: usize, background: impl Fn(usize) -> Option<Rgb>, base: Option<Rgb>) -> Option<Option<Rgb>> {
+    let mut band = None;
+    let mut previous_accent = false;
+    let mut from = 0;
+    while from < len {
+        let color = background(from);
+        let mut end = from + 1;
+        while end < len && background(end) == color {
+            end += 1;
+        }
+        let accent = end - from < BAND_CELLS;
+        if accent {
+            // Gaps in an edge row separate controls, even if the controls share a color.
+            if color.is_none() || color == base || previous_accent {
+                return None;
+            }
+        } else if band.is_some_and(|band| band != color) {
+            return None;
+        } else {
+            band = Some(color);
+        }
+        previous_accent = accent;
+        from = end;
+    }
+    band
+}
+
+fn padding_runs(frame: &vt::Frame, base: Option<Rgb>, mut paint: impl FnMut(GridEdge, std::ops::Range<usize>, Hsla)) {
+    use GridEdge::*;
+    let Some(first) = frame.rows.first().filter(|row| !row.is_empty()) else { return };
+    let rows = frame.rows.len();
+    let cols = first.len();
+    let top = padding_edge_band(cols, |x| first[x].bg, base).unwrap_or(base);
+    let bottom = padding_edge_band(cols, |x| frame.rows[rows - 1].get(x).and_then(|cell| cell.bg), base).unwrap_or(base);
+    if let Some(color) = top {
+        paint(Top, 0..cols, hsla(color));
+    }
+    if let Some(color) = bottom {
+        paint(Bottom, 0..cols, hsla(color));
+    }
+    for (edge, x) in [(Left, 0), (Right, cols - 1)] {
+        // A full-width bar also covers the side margins beside its first or last row.
+        let start = usize::from(top != base);
+        let end = rows.saturating_sub(usize::from(bottom != base)).max(start);
+        let side = padding_edge_band(end - start, |y| frame.rows[start + y].get(x).and_then(|cell| cell.bg), base).unwrap_or(base);
+        if let Some(color) = top.filter(|_| start > 0) {
+            paint(edge, 0..start, hsla(color));
+        }
+        if let Some(color) = side.filter(|_| start < end) {
+            paint(edge, start..end, hsla(color));
+        }
+        if let Some(color) = bottom.filter(|_| end < rows) {
+            paint(edge, end..rows, hsla(color));
+        }
+    }
+}
+
+fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, frame: Option<vt::Frame>, window: &mut Window, cx: &mut App) {
+    #[derive(PartialEq)]
+    enum ImageLayer {
+        BelowBackground,
+        BelowText,
+        AboveText,
+    }
+
     crate::bench::count(&crate::bench::GRID);
     let mut g = grid.borrow_mut();
     let cell = g.cell;
@@ -2175,13 +2355,14 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, w
     // Rows rarely fill the height exactly: split what's left above and below.
     let spare = (f32::from(bounds.size.height) - 2.0 * pad_y - f32::from(cell.height) * g.vt.rows as f32).max(0.0);
     let scale = window.scale_factor();
+    let frame = frame.unwrap_or_else(|| g.vt.frame());
+    let padding = g.padding.as_ref().filter(|_| frame.alt_screen).map(|padding| padding.choice.flatten());
     let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
     let origin = bounds.origin + point(px(pad_x), px(pad_y + (spare / 2.0).floor()));
     let origin = point(snap(origin.x), snap(origin.y));
     g.origin = origin;
-    let frame = g.vt.frame();
     let placements = g.vt.placements();
-    let mut images: Vec<(bool, Bounds<Pixels>, Arc<RenderImage>)> = Vec::new();
+    let mut images = Vec::new();
     let mut keep = std::collections::HashSet::new();
     for p in &placements {
         let key = (p.image, p.generation, p.source);
@@ -2193,16 +2374,17 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, w
             g.images.insert(key, Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(buf)])));
         }
         if let Some(img) = g.images.get(&key) {
-            let [x, y, mut width, mut height] = p.pixel_geometry(f32::from(cell.width), f32::from(cell.height));
-            if p.cell_pixels.is_none() {
-                // Direct placements are in device pixels.
-                width /= scale;
-                height /= scale;
-            }
+            let [x, y, width, height] = p.pixel_geometry(f32::from(cell.width), f32::from(cell.height), scale);
             let pos = origin + point(px(x), px(y));
-            // Placeholder runs contain no text and must cover explicit cell backgrounds.
-            let below = p.z < 0 && p.cell_pixels.is_none();
-            images.push((below, Bounds::new(pos, size(px(width), px(height))), img.clone()));
+            // Placeholder runs contain no text and keep their fixed layer.
+            let layer = if p.cell_pixels.is_some() || p.z >= 0 {
+                ImageLayer::AboveText
+            } else if p.z < i32::MIN / 2 {
+                ImageLayer::BelowBackground
+            } else {
+                ImageLayer::BelowText
+            };
+            images.push((layer, Bounds::new(pos, size(px(width), px(height))), img.clone()));
         }
     }
     g.images.retain(|k, _| keep.contains(k));
@@ -2218,14 +2400,45 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, w
         let (y0, y1) = (snap(b.origin.y), snap(b.origin.y + b.size.height));
         Bounds::new(point(x0, y0), size(x1 - x0, y1 - y0))
     };
-    let paint_images = |below: bool, window: &mut Window| {
-        for (image_below, b, img) in &images {
-            if *image_below == below {
+    let paint_images = |layer: ImageLayer, window: &mut Window| {
+        for (image_layer, b, img) in &images {
+            if *image_layer == layer {
                 let _ = window.paint_image(*b, *b, Corners::default(), img.clone(), 0, false);
             }
         }
     };
-    paint_images(true, window);
+    paint_images(ImageLayer::BelowBackground, window);
+    if let Some(padding_base) = padding {
+        // Match the base quad at the pane edges and the cell quads at the grid edges.
+        let snap_outer = |v: Pixels| {
+            let device = f32::from(v) * scale;
+            px((device.abs() - 0.5).ceil().copysign(device) / scale)
+        };
+        let pane = Bounds::from_corners(
+            point(snap_outer(bounds.left()), snap_outer(bounds.top())),
+            point(snap_outer(bounds.right()), snap_outer(bounds.bottom())),
+        );
+        let cols = frame.rows.first().map_or(0, |row| row.len());
+        let grid_end = at(cols, frame.rows.len());
+        let (left, right, top, bottom) = (pane.left(), pane.right(), pane.top(), pane.bottom());
+        padding_runs(&frame, padding_base, |edge, run, color| {
+            let (start, end) = (run.start, run.end);
+            let (a, b) = match edge {
+                GridEdge::Top | GridEdge::Bottom => {
+                    let x0 = if start == 0 { left } else { at(start, 0).x };
+                    let x1 = if end == cols { right } else { at(end, 0).x };
+                    let (y0, y1) = if edge == GridEdge::Top { (top, origin.y) } else { (grid_end.y, bottom) };
+                    (point(x0, y0), point(x1, y1))
+                }
+                GridEdge::Left => (point(left, at(0, start).y), point(origin.x, at(0, end).y)),
+                GridEdge::Right => (point(grid_end.x, at(0, start).y), point(right, at(0, end).y)),
+            };
+            if a.x < b.x && a.y < b.y {
+                let b = snap_box(Bounds::from_corners(a, b)).intersect(&pane);
+                window.paint_quad(fill(b, color));
+            }
+        });
+    }
 
     // Each row's drawing is built once and painted again while the row is the
     // same (`Vt::frame` keeps a row libghostty didn't change): an agent's spinner
@@ -2253,19 +2466,25 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, w
         }
     }
 
-    // Paint all program backgrounds first, then search overlays, then text.
-    // This lets a match highlight sit below glyphs without contaminating
-    // cached RowOps or the terminal's own selection/copy state.
+    let mut selection = Vec::new();
     for (y, (_, ops, _)) in painted.iter().enumerate() {
         for op in ops {
-            match op {
-                RowOp::Bg { from, to, color } => {
-                    let b = Bounds::new(at(*from, y), size(cell.width * (to - from) as f32, cell.height));
-                    window.paint_quad(fill(snap_box(b), *color));
+            if let RowOp::Bg { from, to, color, selected } = op {
+                let b = Bounds::new(at(*from, y), size(cell.width * (to - from) as f32, cell.height));
+                let quad = fill(snap_box(b), *color);
+                if *selected {
+                    selection.push(quad);
+                } else {
+                    window.paint_quad(quad);
                 }
-                _ => {}
             }
         }
+    }
+    paint_images(ImageLayer::BelowText, window);
+
+    // Keep selection and search highlights visible over negative-z images.
+    for quad in selection {
+        window.paint_quad(quad);
     }
     for selected in [false, true] {
         for span in frame.search_spans.iter().filter(|span| span.selected == selected) {
@@ -2355,7 +2574,7 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, w
         window.paint_quad(fill(snap_box(line), color));
     }
 
-    paint_images(false, window);
+    paint_images(ImageLayer::AboveText, window);
 
     if let Some(cur) = frame.cursor {
         let (x, y) = (cur.x as usize, cur.y as usize);
@@ -2577,7 +2796,7 @@ impl Render for TerminalView {
             .on_key_down(cx.listener(Self::key_down))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.dropped(paths.paths().to_vec(), cx)))
             .on_drop(cx.listener(Self::dropped_from_mod))
-            .on_scroll_wheel(cx.listener(Self::scroll))
+            .on_scroll(cx.listener(Self::scroll))
             .when(self.link.is_some(), |d| d.cursor_pointer())
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if !hovered {
@@ -2670,10 +2889,12 @@ impl Render for TerminalView {
                 canvas(
                     move |bounds, window, _cx| {
                         let (cols, rows) = grid_size(bounds.size, cell);
-                        grid.borrow_mut().fit(cols, rows, cell, window.scale_factor());
+                        let mut grid = grid.borrow_mut();
+                        grid.fit(cols, rows, cell, window.scale_factor());
+                        grid.frame_for_padding()
                     },
-                    move |bounds, _, window, cx| {
-                        paint_grid(bounds, &grid_paint, focused, window, cx);
+                    move |bounds, frame, window, cx| {
+                        paint_grid(bounds, &grid_paint, focused, frame, window, cx);
                         let view = selection_view.clone();
                         window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
                             if phase == DispatchPhase::Capture {
@@ -3329,6 +3550,21 @@ mod tests {
             let selection = terminal.selection().unwrap();
             assert_eq!(selection.start, crate::vt::CellPosition { row: 1, col: 11 });
             assert_eq!(selection.end, selection.start);
+
+            let at = serde_json::json!({"row": 0, "col": 6});
+            let to = serde_json::json!({"row": 1, "col": 5});
+            terminal.selection_command("terminal.select", &serde_json::json!({"at": at, "to": to}), cx).unwrap();
+            let expected = crate::vt::SelectionPositions {
+                start: crate::vt::CellPosition { row: 0, col: 6 },
+                end: crate::vt::CellPosition { row: 1, col: 5 },
+            };
+            assert_eq!(terminal.selection(), Some(expected));
+            for to in [serde_json::json!({"row": -1, "col": 0}), serde_json::json!({"row": 0.5, "col": 0}), serde_json::json!("cursor")] {
+                assert!(terminal.selection_command("terminal.select", &serde_json::json!({"to": to}), cx).is_err());
+                assert_eq!(terminal.selection(), Some(expected));
+            }
+            assert!(terminal.copy(cx));
+            assert_eq!(cx.read_from_clipboard().unwrap().text().as_deref(), Some("world\nsecond"));
         });
     }
 
@@ -3515,7 +3751,7 @@ mod tests {
         }
 
         cx.update(gpui_base::init);
-        let bindings = crate::keys::parse(crate::keys::DEFAULTS).expect("shipped keys parse");
+        let bindings = cx.read(|app| crate::keys::parse(crate::keys::DEFAULTS, app)).expect("shipped keys parse");
         cx.update(|app| crate::keys::install(bindings, app));
         let (root, cx) = cx.add_window_view(|_, cx| {
             Root(cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 6), cx)))
@@ -3785,7 +4021,7 @@ mod tests {
         }
 
         cx.update(gpui_base::init);
-        let bindings = crate::keys::parse(crate::keys::DEFAULTS).expect("shipped keys parse");
+        let bindings = cx.read(|app| crate::keys::parse(crate::keys::DEFAULTS, app)).expect("shipped keys parse");
         cx.update(|app| crate::keys::install(bindings, app));
         let (root, cx) = cx.add_window_view(|_, cx| {
             Root(cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 6), cx)))
@@ -4006,6 +4242,79 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn kitty_images_stack_with_cell_backgrounds_and_glyphs_by_z() {
+        use super::*;
+        use base64::Engine as _;
+
+        struct KittyGrid(Rc<RefCell<Grid>>);
+        impl Render for KittyGrid {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let grid = self.0.clone();
+                canvas(|_, _, _| {}, move |bounds, _, window, cx| {
+                    paint_grid(bounds, &grid, false, None, window, cx);
+                }).size_full()
+            }
+        }
+
+        let platform = Arc::new(gpui_wgpu::CosmicTextSystem::new_without_system_fonts(crate::settings::DEFAULT_FONT));
+        TextSystem::new(platform.clone()).add_fonts(vec![
+            std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-Variable.ttf")),
+        ]).unwrap();
+        let mut cx = HeadlessAppContext::with_platform(platform, Arc::new(()), gpui_platform::current_headless_renderer);
+        let window = cx.open_window(size(px(160.), px(100.)), |window, cx| {
+            let view = cx.new(|cx| TerminalView::attach(crate::hc::offline(), "t1".into(), (6, 3), cx));
+            let grid = view.read(cx).grid.clone();
+            {
+                let mut grid = grid.borrow_mut();
+                grid.fit(6, 3, size(px(9.), px(18.)), window.scale_factor());
+                let solid = |rgb: [u8; 3]| base64::engine::general_purpose::STANDARD.encode(rgb.repeat(16));
+                let blue = solid([0, 0, 255]);
+                let green = solid([0, 255, 0]);
+                for (id, col, rows, z, payload) in [
+                    (1, 1, 3, -1073741825, &blue),
+                    (2, 2, 2, i32::MIN / 2, &blue),
+                    (3, 3, 3, -1, &blue),
+                    (4, 3, 2, -2, &green),
+                    (5, 4, 2, 0, &blue),
+                ] {
+                    grid.vt.write(format!("\x1b[1;{col}H\x1b_Ga=T,f=24,i={id},s=4,v=4,c=1,r={rows},C=1,z={z},q=2;{payload}\x1b\\").as_bytes());
+                }
+                grid.vt.write("\x1b[?25l\x1b[H\x1b[48;2;255;0;0m    \x1b[2;1H\x1b[38;2;255;255;255m████\x1b[0m\x1b[3;3H\x1b[38;2;255;255;255m▀".as_bytes());
+                let mut theme = vt::theme();
+                theme.selection_bg = vt::Rgb(255, 255, 0);
+                grid.vt.set_theme(theme);
+                grid.vt.select_at(Some(vt::CellPosition { row: 2, col: 2 }), None, "cell").unwrap();
+            }
+            cx.new(|_| KittyGrid(grid))
+        }).unwrap();
+        cx.update_window(window.into(), |view, window, cx| {
+            let _ = window.draw(cx);
+            let image = window.render_to_image().unwrap();
+            let view = view.downcast::<KittyGrid>().unwrap();
+            let grid = view.read(cx).0.borrow();
+            let scale = window.scale_factor();
+            let pixel = |col: f32, row: f32| {
+                let x = f32::from(grid.origin.x + grid.cell.width * (col + 0.5)) * scale;
+                let y = f32::from(grid.origin.y + grid.cell.height * (row + 0.5)) * scale;
+                image.get_pixel(x as u32, y as u32).0
+            };
+            let blue = [0, 0, 255, 255];
+            let white = [255, 255, 255, 255];
+            assert_eq!(pixel(0., 0.), [255, 0, 0, 255], "deep negative image stays below the cell background");
+            assert_eq!(pixel(0., 2.), blue, "deep negative image remains visible on the default background");
+            assert_eq!(pixel(2., 2.25), [255, 255, 0, 255], "selection stays visible above the image at z=-1");
+            assert_eq!(pixel(2., 1.75), white, "selected glyph stays above the selection background");
+            assert_eq!(pixel(1., 0.), blue, "the cutoff itself is above the cell background");
+            assert_eq!(pixel(2., 0.), blue, "the higher negative z wins over the overlapping image");
+            assert_eq!(pixel(1., 1.), white, "glyph stays above the image at the cutoff");
+            assert_eq!(pixel(2., 1.), white, "glyph stays above the image at z=-1");
+            assert_eq!(pixel(3., 0.), blue, "image at z=0 covers the cell background");
+            assert_eq!(pixel(3., 1.), blue, "image at z=0 covers the glyph");
+        }).unwrap();
     }
 
     #[cfg(target_os = "linux")]
@@ -4641,6 +4950,159 @@ mod tests {
         assert_eq!(steps(-0.1), -3);
         assert_eq!(steps(1.5), 4, "a fast spin's tick, its half line dropped");
         assert_eq!(steps(0.0), 0);
+    }
+
+    #[test]
+    fn alternate_screen_padding_ignores_short_highlights_and_preserves_bands() {
+        use super::*;
+        use GridEdge::*;
+        let mut vt = Vt::new(12, 10);
+        let base = Rgb(24, 87, 149);
+        let band = Rgb(65, 43, 21);
+        let full = [(Top, 0..12, hsla(base)), (Bottom, 0..12, hsla(base)), (Left, 0..10, hsla(base)), (Right, 0..10, hsla(base))];
+        let runs = |vt: &mut Vt| {
+            let frame = vt.frame();
+            let mut runs = Vec::new();
+            if frame.alt_screen {
+                padding_runs(&frame, padding_background(&frame, None).flatten(), |edge, cells, color| runs.push((edge, cells, color)));
+            }
+            runs
+        };
+        assert!(runs(&mut vt).is_empty());
+
+        vt.write(b"\x1b[?1049h");
+        let fill = |vt: &mut Vt| {
+            for row in 1..=10 {
+                vt.write(format!("\x1b[{row};1H\x1b[48;2;24;87;149m\x1b[2K").as_bytes());
+            }
+            vt.write(b"\x1b[0m");
+        };
+        for (row, col) in [(1, 1), (4, 1), (7, 1), (5, 12), (1, 8), (10, 8)] {
+            fill(&mut vt);
+            vt.write(format!("\x1b[{row};{col}H\x1b[38;2;65;43;21;7m \x1b[0m").as_bytes());
+            assert_eq!(runs(&mut vt), full);
+        }
+        vt.write(b"\x1b[1;5H\x1b[48;2;65;43;21m   \x1b[0m");
+        assert_eq!(runs(&mut vt), full);
+        vt.select_at(Some(vt::CellPosition { row: 0, col: 0 }), None, "cell").unwrap();
+        assert!(vt.frame().rows[0][0].selection_bg.is_some());
+        assert_eq!(runs(&mut vt), full);
+
+        fill(&mut vt);
+        vt.write(b"\x1b[10;1H\x1b[48;2;65;43;21m\x1b[2K\x1b[0m");
+        assert_eq!(runs(&mut vt), [
+            (Top, 0..12, hsla(base)), (Bottom, 0..12, hsla(band)),
+            (Left, 0..9, hsla(base)), (Left, 9..10, hsla(band)),
+            (Right, 0..9, hsla(base)), (Right, 9..10, hsla(band)),
+        ]);
+        vt.write(b"\x1b[?1049l");
+        assert!(runs(&mut vt).is_empty());
+    }
+
+    #[test]
+    fn the_base_color_stays_through_small_changes_in_coverage() {
+        use super::*;
+        let mut vt = Vt::new(10, 10);
+        let blue = Some(Rgb(24, 87, 149));
+        vt.write(b"\x1b[?1049h");
+        for row in 1..=7 {
+            vt.write(format!("\x1b[{row};1H\x1b[48;2;24;87;149m\x1b[2K").as_bytes());
+        }
+        let mut base = padding_background(&vt.frame(), None);
+        assert_eq!(base, None);
+        vt.write(b"\x1b[8;1H\x1b[48;2;24;87;149m\x1b[2K");
+        base = padding_background(&vt.frame(), base);
+        assert_eq!(base, Some(blue));
+        for _ in 0..3 {
+            vt.write(b"\x1b[8;1H\x1b[49m\x1b[2K");
+            base = padding_background(&vt.frame(), base);
+            assert_eq!(base, Some(blue));
+            vt.write(b"\x1b[8;1H\x1b[48;2;24;87;149m\x1b[2K");
+            base = padding_background(&vt.frame(), base);
+            assert_eq!(base, Some(blue));
+        }
+        vt.write(b"\x1b[7;1H\x1b[49m\x1b[2K\x1b[8;1H\x1b[2K");
+        base = padding_background(&vt.frame(), base);
+        assert_eq!(base, None);
+        vt.write(b"\x1b[7;1H\x1b[48;2;24;87;149m\x1b[2K");
+        assert_eq!(padding_background(&vt.frame(), base), None);
+    }
+
+    #[test]
+    fn periodic_scrolling_rows_keep_the_majority_background() {
+        use super::*;
+        let mut vt = Vt::new(100, 80);
+        vt.write(b"\x1b[?1049h");
+        let draw_row = |vt: &mut Vt, row, logical_row| {
+            let sgr = if logical_row % 5 == 3 { "173;55;79" } else { "24;87;149" };
+            vt.write(format!("\x1b[{row};1H\x1b[48;2;{sgr}m\x1b[2K").as_bytes());
+        };
+        for row in 1..=80 {
+            draw_row(&mut vt, row, row);
+        }
+        let blue = Some(Some(Rgb(24, 87, 149)));
+        assert_eq!(padding_background(&vt.frame(), None), blue);
+        for offset in 1..=5 {
+            vt.write(b"\x1b[1S");
+            draw_row(&mut vt, 80, 80 + offset);
+            assert_eq!(padding_background(&vt.frame(), blue), blue);
+            assert_eq!(padding_background(&vt.frame(), None), blue);
+        }
+    }
+
+    #[test]
+    fn a_centered_popup_keeps_the_color_around_it() {
+        use super::*;
+        let mut vt = Vt::new(100, 40);
+        vt.write(b"\x1b[?1049h\x1b[48;2;24;87;149m\x1b[2J");
+        let blue = Some(Some(Rgb(24, 87, 149)));
+        let base = padding_background(&vt.frame(), None);
+        assert_eq!(base, blue);
+        let popup = " ".repeat(90);
+        for row in 4..=37 {
+            vt.write(format!("\x1b[{row};6H\x1b[48;2;173;55;79m{popup}").as_bytes());
+        }
+        let frame = vt.frame();
+        assert_eq!(padding_background(&frame, None), None);
+        assert_eq!(padding_background(&frame, base), blue);
+    }
+
+    #[test]
+    fn a_tab_line_continues_around_short_accents_and_into_the_corner() {
+        use super::*;
+        use GridEdge::*;
+        let mut vt = Vt::new(14, 8);
+        vt.write(b"\x1b[?1049h\x1b[48;2;24;87;149m\x1b[2J\x1b[1;1H\x1b[48;2;173;55;79m\x1b[2K");
+        vt.write(b"\x1b[1;7H\x1b[48;2;232;174;59m \x1b[1;14H\x1b[48;2;232;174;59mX");
+        let frame = vt.frame();
+        let blue = Rgb(24, 87, 149);
+        let pink = hsla(Rgb(173, 55, 79));
+        let mut runs = Vec::new();
+        padding_runs(&frame, Some(blue), |edge, cells, color| runs.push((edge, cells, color)));
+        assert_eq!(runs, [
+            (Top, 0..14, pink), (Bottom, 0..14, hsla(blue)),
+            (Left, 0..1, pink), (Left, 1..8, hsla(blue)),
+            (Right, 0..1, pink), (Right, 1..8, hsla(blue)),
+        ]);
+    }
+
+    #[test]
+    fn a_mixed_screen_keeps_the_default_background() {
+        use super::*;
+        let mut vt = Vt::new(8, 6);
+        vt.write(b"\x1b[?1049h\x1b[1;1H\x1b[42m\x1b[2K\x1b[6;1H\x1b[41m\x1b[2K\x1b[0m");
+        let frame = vt.frame();
+        assert_eq!(padding_background(&frame, None), None);
+        let mut runs = Vec::new();
+        padding_runs(&frame, None, |edge, cells, color| runs.push((edge, cells, color)));
+        assert_eq!(runs, [
+            (GridEdge::Top, 0..8, hsla(vt::theme().palette16[2])),
+            (GridEdge::Bottom, 0..8, hsla(vt::theme().palette16[1])),
+            (GridEdge::Left, 0..1, hsla(vt::theme().palette16[2])),
+            (GridEdge::Left, 5..6, hsla(vt::theme().palette16[1])),
+            (GridEdge::Right, 0..1, hsla(vt::theme().palette16[2])),
+            (GridEdge::Right, 5..6, hsla(vt::theme().palette16[1])),
+        ]);
     }
 
     #[test]
