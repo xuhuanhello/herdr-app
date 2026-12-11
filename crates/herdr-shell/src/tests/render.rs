@@ -5791,7 +5791,12 @@ export default class Code extends View {
         })
     });
     context.update(|window, cx| window.draw(cx).clear(cx));
-    context.simulate_keystrokes("ctrl-c");
+    let copy_shortcut = if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-c"
+    };
+    context.simulate_keystrokes(copy_shortcut);
     context.update(|_, cx| {
         assert_eq!(
             cx.read_from_clipboard()

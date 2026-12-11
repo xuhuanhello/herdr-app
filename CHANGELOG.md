@@ -1,5 +1,21 @@
 # Herdr changelog
 
+## [0.1.22] - 2026-12-11
+
+### New
+- Counts at the edges of the tab bar open a list of hidden tabs. ([upstream change](https://github.com/herdrdev/herdr-app/commit/29d8995), [follow-up](https://github.com/herdrdev/herdr-app/commit/f8838b8))
+- With a compatible core, panes show when another viewer controls the terminal size. ([upstream change](https://github.com/herdrdev/herdr-app/commit/793d99a))
+
+### Fixed
+- On macOS, rapid terminal drawing no longer crowds out typing and scrolling. (#1755, thanks @hugompham)
+- Terminals respond faster to wheel and button input while busy programs redraw. ([upstream change](https://github.com/herdrdev/herdr-app/commit/f83a1c2))
+- Opening a terminal runs in the background and leaves the window responsive. ([upstream change](https://github.com/herdrdev/herdr-app/commit/85bad9d))
+- Worktree lookups run in parallel and show errors from the selected folder. ([upstream changes](https://github.com/herdrdev/herdr-app/commit/21914a5), [error display](https://github.com/herdrdev/herdr-app/commit/8acf8ec))
+- Inline Kitty graphics survive synchronized terminal output. (#1754, thanks @higorhgon)
+- Updated the JSON parser to address RustSec security advisories 2026-0649, 2026-0650, and 2026-0659.
+- Updated P-521 signing dependencies for RustSec advisory 2026-0662.
+- Updated TLS, URL parsing, and archive dependencies for security fixes.
+
 ## [0.1.21] - 2026-12-04
 
 ### New
