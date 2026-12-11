@@ -13,6 +13,8 @@
 - Worktree lookups run in parallel and show errors from the selected folder. ([upstream changes](https://github.com/herdrdev/herdr-app/commit/21914a5), [error display](https://github.com/herdrdev/herdr-app/commit/8acf8ec))
 - Inline Kitty graphics survive synchronized terminal output. (#1754, thanks @higorhgon)
 - Updated the JSON parser to address RustSec security advisories 2026-0649, 2026-0650, and 2026-0659.
+- Updated P-521 signing dependencies for RustSec advisory 2026-0662.
+- Updated TLS, URL parsing, and archive dependencies for security fixes.
 
 ## [0.1.21] - 2026-12-04
 
